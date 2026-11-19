@@ -12,8 +12,9 @@ It resolves the ref once in the Ultimate clone (`~/Code/ultimate`) and upgrades 
 ## Before the rollout
 
 1. **Fetch, never merge.** `git -C ~/Code/ultimate fetch` updates `origin/main`. Never `git merge`, `pull`, check out
-   or reset in that clone: every host's user and project extensions load from its working tree, so moving it changes
-   every host at once, outside any transaction.
+   or reset in that clone: it is the `ultimate` host's project checkout and the repository every host stages from.
+   Running hosts no longer load extensions from its working tree: since Fawkes 0.1.8 each generation resolves
+   `ultimate/…` from itself.
 2. **The plan.** `sh ~/Code/fawkes/.ultimate/skills/fawkes-hosts/rollout.sh --plan origin/main` prints, for every app
    in `$FAWKES_HOME`, its generation, its commit and whether it is a host to upgrade, already there, refused or not a
    host (its repo is another clone), then the order, and the precheck it would run. It changes nothing.
