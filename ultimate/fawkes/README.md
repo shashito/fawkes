@@ -64,8 +64,8 @@ itself, so a landing or a merge in the clone no longer goes live before it is in
 `update` extension off in that host (`"extensions": { "disable": ["update"] }`, which `init.ts` writes): it would move a
 clone the host does not run from.
 
-The browser facet exists twice: `web.solid.tsx` (Solid), which Ultimate 99960bb3 and later load, and `web.tsx` (React),
-which older Ultimates load and a newer one shows as an error card. Both draw the same status-line item, popover and
+The browser facet exists twice: `web.solid.tsx` (Solid), which Ultimate 99960bb3 and later load in its place, and
+`web.tsx` (React), the only one older Ultimates look for. Both draw the same status-line item, popover and
 setup card, and the same `fawkes.note` hider. What they show (labels, colours, popover rows, which buttons appear) is
 computed once in `view.ts`; the two facets only lay it out.
 
