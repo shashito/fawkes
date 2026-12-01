@@ -420,9 +420,11 @@ impl State {
         }
     }
 
-    /// The generations `prune` removes so that `keep` remain: the oldest first, never the permanent one, those of a
-    /// transaction step (the one it switches to and the one it returns to: a rollback needs the code of the one
-    /// and the snapshot of the other), nor one still staging. More than `keep` remain when those alone are more.
+    /// The generations `prune` removes so that `keep` remain, oldest first: the rolled back ones before any other,
+    /// so the last good generation before the permanent one stays to `switch` back to, then the oldest of the rest.
+    /// Never the permanent one, those of a transaction step (the one it switches to and the one it returns to: a
+    /// rollback needs the code of the one and the snapshot of the other), nor one still staging. More than `keep`
+    /// remain when those alone are more.
     pub fn prunable(&self, keep: usize) -> Vec<String> {
         let protected = |g: &Generation| {
             g.state == GenState::Staging
@@ -432,10 +434,14 @@ impl State {
                     .as_ref()
                     .is_some_and(|t| t.generation() == g.id || t.previous() == Some(g.id.as_str()))
         };
+        let mut doomed: Vec<&Generation> =
+            self.generations.iter().filter(|g| !protected(g)).collect();
+        // A stable sort: the rolled back ones first, each group still oldest first.
+        doomed.sort_by_key(|g| g.state != GenState::RolledBack);
+        doomed.truncate(self.generations.len().saturating_sub(keep));
         self.generations
             .iter()
-            .filter(|g| !protected(g))
-            .take(self.generations.len().saturating_sub(keep))
+            .filter(|g| doomed.iter().any(|d| d.id == g.id))
             .map(|g| g.id.clone())
             .collect()
     }
@@ -712,6 +718,49 @@ mod tests {
         assert_eq!(state.prunable(4), ["g2"]);
         assert_eq!(state.prunable(1), ["g2", "g4"]);
         assert_eq!(state.prunable(5), Vec::<String>::new());
+    }
+
+    /// Settled generations, oldest first, the last one permanent: what a prune after a confirm sees.
+    fn settled(states: &[GenState]) -> State {
+        let generations: Vec<Generation> = states
+            .iter()
+            .enumerate()
+            .map(|(n, &s)| generation(&format!("g{}", n + 1), s))
+            .collect();
+        State {
+            permanent: generations.last().map(|g| g.id.clone()),
+            generations,
+            ..State::default()
+        }
+    }
+
+    #[test]
+    fn prune_removes_rolled_back_generations_before_the_last_good_one() {
+        use GenState::{Permanent, Retired, RolledBack};
+        // g1 was permanent, g2 rolled back, g3 confirmed: g1 stays the one to switch back to.
+        let state = settled(&[Retired, RolledBack, Permanent]);
+        assert_eq!(state.prunable(2), ["g2"]);
+        assert_eq!(state.prunable(1), ["g1", "g2"]);
+
+        // A run of rollbacks: they all go, oldest first, before any retired one.
+        let state = settled(&[Retired, RolledBack, RolledBack, RolledBack, Permanent]);
+        assert_eq!(state.prunable(2), ["g2", "g3", "g4"]);
+        assert_eq!(state.prunable(3), ["g2", "g3"]);
+        assert_eq!(state.prunable(1), ["g1", "g2", "g3", "g4"]);
+
+        // More to remove than rolled back ones: the oldest retired go next, the newest retired stays.
+        let state = settled(&[Retired, Retired, RolledBack, Permanent]);
+        assert_eq!(state.prunable(2), ["g1", "g3"]);
+        assert_eq!(state.prunable(3), ["g3"]);
+
+        // Only rolled back generations besides the permanent one: the oldest go.
+        let state = settled(&[RolledBack, RolledBack, Permanent]);
+        assert_eq!(state.prunable(2), ["g1"]);
+        assert_eq!(state.prunable(1), ["g1", "g2"]);
+
+        // Only retired ones: the oldest go, as before.
+        let state = settled(&[Retired, Retired, Permanent]);
+        assert_eq!(state.prunable(2), ["g1"]);
     }
 
     #[test]

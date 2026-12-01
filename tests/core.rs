@@ -769,7 +769,7 @@ fn staging_a_commit_twice_returns_the_first_build_until_it_is_rolled_back() {
 }
 
 /// `keep = 2`: `prune` removes the oldest generations beyond two, never the permanent one, the pending one or the
-/// one it rolls back to, and a confirm prunes by itself.
+/// one it rolls back to, and a confirm prunes by itself, a rolled back generation before the last good one.
 #[test]
 fn prune_keeps_the_newest_generations_and_never_the_ones_a_rollback_needs() {
     let mut h = Harness::new("keep = 2");
@@ -819,10 +819,20 @@ fn prune_keeps_the_newest_generations_and_never_the_ones_a_rollback_needs() {
     h.ok(&["stage", "v2"]);
     h.ok(&["test", "g5"]);
     h.ok(&["switch", "g5"]);
-    h.wait("the confirm of g5 to prune g2", 15, || {
-        ids(&h) == ["g3", "g5"]
+    // g2 was permanent and g3 rolled back: the prune removes g3 and keeps g2 to switch back to.
+    h.wait("the confirm of g5 to prune g3", 15, || {
+        ids(&h) == ["g2", "g5"]
     });
     assert_eq!(worktrees(&h), 3);
+    let actions = h.ok(&["status"])["actions"].clone();
+    let actions: Vec<&str> = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert!(actions.contains(&"test g2"), "{actions:?}");
+    assert!(!actions.iter().any(|a| a.ends_with(" g3")), "{actions:?}");
 }
 
 /// One transaction step at a time, but an automatic rollback never waits for a stage or test: `stop` during a

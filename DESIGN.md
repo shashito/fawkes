@@ -303,8 +303,10 @@ retired generation.
 ### Prune
 
 `fawkes prune`, and in the background after every confirm (once no stage or test runs), when the manifest sets
-`keep = N`: removes the oldest generations so that `N` remain. It never removes the permanent generation, the pending
-one or the one it would roll back to, so more than `N` remain when those alone are more. A removed generation loses
+`keep = N`: removes generations so that `N` remain, the rolled-back ones first (oldest first), then the oldest of the
+rest. A rolled-back generation is one nobody can switch to, so it goes before a retired one: the last good generation
+before the permanent one stays, to `switch` back to. It never removes the permanent generation, the pending one or the
+one it would roll back to, so more than `N` remain when those alone are more. A removed generation loses
 its worktree (`git worktree remove`), its directory with its snapshot and logs, and its record in `state.json`;
 `history` no longer lists it and its id is not reused. `prune` takes the transaction step slot, so it waits for no
 stage or test and gets `busy` while one runs. Without `keep` it is `invalid_state` and nothing is ever pruned.
