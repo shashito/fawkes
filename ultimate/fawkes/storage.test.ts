@@ -329,6 +329,25 @@ test('an index naming a path outside the chapter layout is refused and the stora
   })
 })
 
+test('an index that does not name every fixed file is refused, so it cannot delete the chapters', async () => {
+  await world(({ home, snap }) => {
+    const chapter = chapterFile(home, 'a', 'state.sqlite')
+    walDatabase(join(home, 'state.sqlite'), 1).close()
+    walDatabase(chapter, 3).close()
+    assert.equal(hook('snapshot', home, snap).status, 0)
+    // The index the hooks wrote before they covered chapters: the two databases of the home only.
+    const files = [
+      { name: 'state.sqlite', present: true, mode: 0o644 },
+      { name: 'trace.sqlite', present: false, mode: 0 },
+    ]
+    writeFileSync(join(snap, 'index.json'), JSON.stringify({ files }))
+    const refused = hook('restore', snap, home)
+    assert.notEqual(refused.status, 0)
+    assert.match(refused.stderr, /corrupt snapshot index.*does not name chapters\.json, pending-chapter\.json/)
+    assert.equal(count(chapter), 3)
+  })
+})
+
 test('wrong arguments print the usage and exit 2', () => {
   for (const args of [[], ['snapshot', 'a'], ['nope', 'a', 'b'], ['constructor', 'a', 'b'], ['restore', 'a', 'b', 'c']]) {
     const result = hook(...args)

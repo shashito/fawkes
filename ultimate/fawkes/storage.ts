@@ -38,9 +38,6 @@ const CHAPTER_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** The databases of a chapter. */
 const CHAPTER_DATABASES = ['state.sqlite', 'trace.sqlite']
 
-/** A relative name the index may hold: a fixed file, or a database of one chapter. */
-const CHAPTER_FILE = /^chapters\/([a-z0-9][a-z0-9-]{0,39})\/(state|trace)\.sqlite$/
-
 /** A copy gives up on a locked database after this long (SQLite's busy timeout, in milliseconds). */
 const BUSY_MS = 10_000
 
@@ -175,7 +172,14 @@ const chapterDatabases = (home: string) =>
 /** Every storage file a home may hold, present or not. */
 const storageNames = (home: string) => [...FILES, ...chapterDatabases(home)]
 
-const isStorageName = (name: string) => FILES.includes(name) || CHAPTER_FILE.test(name)
+/** A relative name the index may hold: a fixed file, or a database of one chapter. */
+function isStorageName(name: string) {
+  const [folder, chapter, file, ...rest] = name.split('/')
+  if (chapter === undefined) return FILES.includes(name)
+  return (
+    folder === 'chapters' && CHAPTER_NAME.test(chapter) && CHAPTER_DATABASES.includes(file ?? '') && !rest.length
+  )
+}
 
 // ------------------------------------------------ commands
 
@@ -222,6 +226,10 @@ function plan(dir: string): Plan {
     }
     entries.push({ name, present, mode: present ? (mode as number) : 0 })
   }
+  // A restore removes every chapter database the index does not name, so an index that does not account for each
+  // fixed file (one written before the hooks covered chapters) would delete every chapter: refuse it instead.
+  const missing = FILES.filter((name) => !entries.some((entry) => entry.name === name))
+  if (missing.length > 0) throw corrupt(`it does not name ${missing.join(', ')}`)
   return entries
 }
 
