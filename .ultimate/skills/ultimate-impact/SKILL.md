@@ -38,8 +38,10 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    `ULTIMATE_USER_HOME`), `server/main.ts`, and `extensions/instance/server.ts` and `cleanup.ts`, which `start.ts`
    loads for a test run (`testEnv`, `cleanPreview`, the preview env `ULTIMATE_INSTANCE_OWNER`,
    `ULTIMATE_PREVIEW_BRANCH`).
-4. **Storage:** the files the hooks copy (`state.sqlite`, `trace.sqlite` and their WAL), a storage migration (a Pi
-   Durable upgrade, a schema change), or a new file in the home that holds state a rollback must restore.
+4. **Storage:** the files the hooks copy (`state.sqlite`, `trace.sqlite` and their WAL, in the home and in each
+   `chapters/<name>/`, plus `chapters.json` and `pending-chapter.json`), a change to Ultimate's chapter layout
+   (`chapterFiles` in `lib/chapters.ts`, `CHAPTERS_FILE`, `PENDING_CHAPTER`), a storage migration (a Pi Durable
+   upgrade, a schema change), or a new file in the home that holds state a rollback must restore.
 5. **The pause extension's API** (`extensions/pause/api.ts`), which the hold wraps.
 6. **Discovery that init.ts and the menu bar app read:** `ultimate.lock` and `project.json` in the home, the home's
    name (`projectHome`), `trust.json`, `extensions.disable`, and the `update`, `status`, `tailscale` and `instance`

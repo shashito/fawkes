@@ -325,8 +325,10 @@ type-checks both facets against an Ultimate checkout: `$ULTIMATE`, else `ultimat
 
 ## Storage hooks
 
-Fawkes keeps no storage code of its own: `storage.ts` snapshots, restores and copies Ultimate's two databases,
-`state.sqlite` and `trace.sqlite` in the project's home, as three hooks of the manifest:
+Fawkes keeps no storage code of its own: `storage.ts` snapshots, restores and copies Ultimate's storage as three
+hooks of the manifest. Ultimate keeps chapters: the first chapter's databases are the home's `state.sqlite` and
+`trace.sqlite`, every other chapter's are `chapters/<name>/state.sqlite` and `trace.sqlite`, `chapters.json` names
+the active chapter and `pending-chapter.json` a switch the next start applies. The hooks cover all of it:
 
 ```toml
 [hooks]
@@ -335,17 +337,23 @@ restore   = "node /path/to/fawkes/ultimate/fawkes/storage.ts restore {snapshot} 
 test_copy = "node /path/to/fawkes/ultimate/fawkes/storage.ts test-copy {home} {test_home}"
 ```
 
-- **snapshot** (after the live app stopped) copies each database present into the snapshot directory and writes
-  `index.json` last, so a snapshot counts once it is whole.
+- **snapshot** (after the live app stopped) copies every database present, the home's two and both of every chapter
+  under `chapters/`, plus `chapters.json` and `pending-chapter.json`, into the snapshot directory, and writes
+  `index.json` last, so a snapshot counts once it is whole. Every chapter goes in, not only the active one: a new
+  generation that applies a pending switch can migrate a chapter that was not active.
 - **restore** (after the failed generation stopped, before the old one starts) checks the whole snapshot first: no
-  index, a corrupt one, a name that is not one of the two files or a missing copy fails with nothing touched. Then
-  each database is copied beside the live file and renamed over it, after its `-wal`, `-shm` and `-journal` were
-  removed; a file that did not exist at the snapshot is deleted with them. Every file is as it was or wholly
-  restored, and a restore that failed is safe to run again.
-- **test-copy** (while the app runs and writes) copies each database present into the test home, rows that are still
-  only in the `-wal` included.
+  index, a corrupt one, a name that is not one of those files or a missing copy fails with nothing touched. Then
+  each file is copied beside the live one and renamed over it, a database after its `-wal`, `-shm` and `-journal`
+  were removed. A file that did not exist at the snapshot is deleted, and so are the databases of a chapter that
+  appeared after it (the other files in that chapter's folder stay); a chapter that disappeared comes back. Every
+  file is as it was or wholly restored, and a restore that failed is safe to run again.
+- **test-copy** (while the app runs and writes) copies every database present, chapters included and rows that are
+  still only in the `-wal` too, and the two JSON files into the test home, so the test run opens the same chapter
+  the live app does.
 
 A database is copied with `VACUUM INTO` (one read transaction, waiting up to 10 s for a lock), never with a file copy
-of a live database, which loses the `-wal`; only a restore copies the snapshot's finished file as it is. Each copy keeps the mode of its source, a read-only file included. Exit 0 is success, 1 a failed
+of a live database, which loses the `-wal`; only a restore copies the snapshot's finished file as it is. The two JSON
+files are a plain copy: Ultimate writes them by rename, so they are whole. Each copy keeps the mode of its source, a
+read-only file included. Exit 0 is success, 1 a failed
 step with the file and the reason on stderr, 2 a usage error. It needs `node:sqlite`, and the hooks are TypeScript run by the `node` Ultimate runs on, which needs Node 26
 (Ultimate's `engines`); Node 22.13 would need `--experimental-strip-types`.

@@ -24,7 +24,8 @@ command = "node /path/to/fawkes/ultimate/fawkes/health.ts"
 timeout = 120
 
 [hooks]
-# The extension's storage hooks (ultimate/fawkes/storage.ts) copy state.sqlite and trace.sqlite with `VACUUM INTO`.
+# The extension's storage hooks (ultimate/fawkes/storage.ts) copy the databases of every chapter with `VACUUM INTO`,
+# and chapters.json and pending-chapter.json.
 snapshot = "node /path/to/fawkes/ultimate/fawkes/storage.ts snapshot {home} {snapshot}"
 restore = "node /path/to/fawkes/ultimate/fawkes/storage.ts restore {snapshot} {home}"
 test_copy = "node /path/to/fawkes/ultimate/fawkes/storage.ts test-copy {home} {test_home}"

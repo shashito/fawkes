@@ -562,8 +562,9 @@ starts without it. The stage does not fail for it.
 
 The Ultimate manifest (first user; see `examples/ultimate.toml`). Its `start` is the wrapper of the Ultimate extension
 in `ultimate/fawkes/`, which runs Ultimate for `<project>` from the generation and isolates a test run like an
-Ultimate preview (README there), and its `storage.ts` is the three hooks for Ultimate's `state.sqlite` and
-`trace.sqlite`. Fawkes restores storage on a rollback, but not what the app did outside it, so the
+Ultimate preview (README there), and its `storage.ts` is the three hooks for Ultimate's storage: the
+databases of every chapter (the home's `state.sqlite` and `trace.sqlite`, and `chapters/<name>/` for the others),
+`chapters.json` and `pending-chapter.json`. Fawkes restores storage on a rollback, but not what the app did outside it, so the
 extension holds Ultimate's task scheduler in a test run and in a new live generation until that generation has
 confirmed itself: no agent work runs on code that may still roll back. Its `health.command` passes a test run only
 once that hold is in place. Its `project` is the project the host serves, so `fawkes up` run there finds the
@@ -631,7 +632,7 @@ the last one left.
 **An app without hooks gets a code-only rollback.** The old generation then starts on whatever storage the failed one
 left, migrations included, and every test starts on an empty home, never the live one. Fawkes never copies the
 storage itself: the hooks do (the sample's `examples/sample/hooks.js` and the Ultimate extension's
-`ultimate/fawkes/storage.ts` copy with `VACUUM INTO` a file beside the target and a rename, which a plain `cp` of a
+`ultimate/fawkes/storage.ts` copy a database with `VACUUM INTO` a file beside the target and a rename, which a plain `cp` of a
 live WAL database is not). `snapshot` and `restore` come together, and `snapshot` requires `test_copy`, so an app
 whose storage is worth a snapshot is never tested on an empty home.
 
