@@ -5,7 +5,17 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -183,6 +193,139 @@ test('a copy of a database that is being written is consistent and has the rows 
     assert.ok(count(join(copy, 'state.sqlite')) >= before)
     assert.equal(existsSync(join(copy, 'trace.sqlite')), false)
     live.close()
+  })
+})
+
+// ------------------------------------------------ chapters
+
+/** The path of a chapter's file in a home, its directory made. */
+function chapterFile(home: string, chapter: string, name: string) {
+  mkdirSync(join(home, 'chapters', chapter), { recursive: true })
+  return join(home, 'chapters', chapter, name)
+}
+
+const chaptersJson = (active: string) => JSON.stringify({ active, chapters: ['the-beginning', active] })
+
+test('a restore brings back every chapter database and chapters.json as the snapshot found them', async () => {
+  await world(({ home, snap }) => {
+    const top = walDatabase(join(home, 'state.sqlite'), 1)
+    const chapterPath = chapterFile(home, 'fleet-and-release', 'state.sqlite')
+    const chapter = walDatabase(chapterPath, 3)
+    writeFileSync(join(home, 'chapters.json'), chaptersJson('fleet-and-release'))
+    assert.ok(statSync(`${chapterPath}-wal`).size > 0)
+    const snapshotted = hook('snapshot', home, snap)
+    assert.equal(snapshotted.status, 0, snapshotted.stderr)
+
+    // A newer generation writes to the chapter and moves the active chapter.
+    chapter.exec('INSERT INTO t VALUES (99)')
+    writeFileSync(join(home, 'chapters.json'), chaptersJson('later'))
+    top.close()
+    chapter.close()
+
+    const restored = hook('restore', snap, home)
+    assert.equal(restored.status, 0, restored.stderr)
+    assert.equal(count(chapterPath), 3)
+    assert.equal(readFileSync(join(home, 'chapters.json'), 'utf8'), chaptersJson('fleet-and-release'))
+
+    // Replacing the whole chapter database is undone too, and a second restore changes nothing.
+    for (const suffix of ['', '-wal', '-shm']) rmSync(chapterPath + suffix, { force: true })
+    walDatabase(chapterPath, 7).close()
+    assert.equal(hook('restore', snap, home).status, 0)
+    assert.equal(count(chapterPath), 3)
+    assert.equal(hook('restore', snap, home).status, 0)
+    assert.equal(count(chapterPath), 3)
+  })
+})
+
+test('test-copy carries every chapter database and chapters.json into the test home', async () => {
+  await world(({ home, copy }) => {
+    const chapter = walDatabase(chapterFile(home, 'fleet-and-release', 'state.sqlite'), 3)
+    walDatabase(chapterFile(home, 'other', 'trace.sqlite'), 2).close()
+    writeFileSync(join(home, 'chapters.json'), chaptersJson('fleet-and-release'))
+    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"next"}')
+    // Not chapters: a file, a bad name and a seed are left behind.
+    writeFileSync(join(home, 'chapters', 'notes.txt'), 'x')
+    walDatabase(chapterFile(home, 'Bad', 'state.sqlite'), 1).close()
+    writeFileSync(join(home, 'chapters/other/seed.json'), '{}')
+
+    const copied = hook('test-copy', home, copy)
+    assert.equal(copied.status, 0, copied.stderr)
+    assert.equal(count(join(copy, 'chapters/fleet-and-release/state.sqlite')), 3)
+    assert.equal(count(join(copy, 'chapters/other/trace.sqlite')), 2)
+    assert.equal(readFileSync(join(copy, 'chapters.json'), 'utf8'), chaptersJson('fleet-and-release'))
+    assert.equal(readFileSync(join(copy, 'pending-chapter.json'), 'utf8'), '{"name":"next"}')
+    assert.equal(existsSync(join(copy, 'chapters/Bad')), false)
+    assert.equal(existsSync(join(copy, 'chapters/notes.txt')), false)
+    assert.equal(existsSync(join(copy, 'chapters/other/seed.json')), false)
+    chapter.close()
+  })
+})
+
+test('a restore removes a chapter database that appeared after the snapshot, and only its databases', async () => {
+  await world(({ home, snap }) => {
+    walDatabase(join(home, 'state.sqlite'), 1).close()
+    assert.equal(hook('snapshot', home, snap).status, 0)
+
+    const appearedPath = chapterFile(home, 'new-chapter', 'state.sqlite')
+    const appeared = walDatabase(appearedPath, 2)
+    writeFileSync(chapterFile(home, 'new-chapter', 'trace.sqlite-journal'), 'x')
+    writeFileSync(chapterFile(home, 'new-chapter', 'seed.json'), '{}')
+    const restored = hook('restore', snap, home)
+    assert.equal(restored.status, 0, restored.stderr)
+    for (const suffix of ['', '-wal', '-shm']) {
+      assert.equal(existsSync(appearedPath + suffix), false, `state.sqlite${suffix} survived`)
+    }
+    assert.equal(existsSync(join(home, 'chapters/new-chapter/trace.sqlite-journal')), false)
+    assert.equal(readFileSync(join(home, 'chapters/new-chapter/seed.json'), 'utf8'), '{}')
+    assert.equal(hook('restore', snap, home).status, 0)
+    appeared.close()
+  })
+})
+
+test('a restore recreates a chapter that disappeared, and puts pending-chapter.json as it was', async () => {
+  await world(({ home, snap }) => {
+    walDatabase(chapterFile(home, 'gone', 'state.sqlite'), 4).close()
+    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"next"}')
+    assert.equal(hook('snapshot', home, snap).status, 0)
+
+    rmSync(join(home, 'chapters'), { recursive: true })
+    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"other"}')
+    assert.equal(hook('restore', snap, home).status, 0)
+    assert.equal(count(join(home, 'chapters/gone/state.sqlite')), 4)
+    assert.equal(readFileSync(join(home, 'pending-chapter.json'), 'utf8'), '{"name":"next"}')
+
+    // Absent at the snapshot: removed by a restore.
+    rmSync(snap, { recursive: true })
+    mkdirSync(snap)
+    rmSync(join(home, 'pending-chapter.json'))
+    assert.equal(hook('snapshot', home, snap).status, 0)
+    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"late"}')
+    assert.equal(hook('restore', snap, home).status, 0)
+    assert.equal(existsSync(join(home, 'pending-chapter.json')), false)
+  })
+})
+
+test('an index naming a path outside the chapter layout is refused and the storage is untouched', async () => {
+  await world(({ home, snap }) => {
+    const chapter = chapterFile(home, 'a', 'state.sqlite')
+    walDatabase(chapter, 3).close()
+    assert.equal(hook('snapshot', home, snap).status, 0)
+    walDatabase(join(home, 'state.sqlite'), 5).close()
+    const before = statSync(chapter).size
+    const bad = [
+      'chapters/Bad/state.sqlite',
+      'chapters/a/b/state.sqlite',
+      'chapters/a/other.sqlite',
+      'chapters/../state.sqlite',
+    ]
+    for (const name of bad) {
+      writeFileSync(join(snap, 'index.json'), JSON.stringify({ files: [{ name, present: false, mode: 0 }] }))
+      const refused = hook('restore', snap, home)
+      assert.notEqual(refused.status, 0, name)
+      assert.match(refused.stderr, /corrupt snapshot index.*not one of/)
+      assert.equal(statSync(chapter).size, before)
+      assert.equal(count(join(home, 'state.sqlite')), 5)
+    }
   })
 })
 
