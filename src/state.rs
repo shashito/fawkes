@@ -420,7 +420,7 @@ impl State {
         }
     }
 
-    /// The generations `prune` removes so that `keep` remain, oldest first: the rolled back ones before any other,
+    /// The generations `prune` removes so that `keep` remain, oldest first: the rolled-back ones before any other,
     /// so the last good generation before the permanent one stays to `switch` back to, then the oldest of the rest.
     /// Never the permanent one, those of a transaction step (the one it switches to and the one it returns to: a
     /// rollback needs the code of the one and the snapshot of the other), nor one still staging. More than `keep`
@@ -436,7 +436,7 @@ impl State {
         };
         let mut doomed: Vec<&Generation> =
             self.generations.iter().filter(|g| !protected(g)).collect();
-        // A stable sort: the rolled back ones first, each group still oldest first.
+        // A stable sort: the rolled-back ones first, each group still oldest first.
         doomed.sort_by_key(|g| g.state != GenState::RolledBack);
         doomed.truncate(self.generations.len().saturating_sub(keep));
         self.generations
@@ -698,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn prune_takes_the_oldest_and_spares_what_a_rollback_needs() {
+    fn prune_spares_what_a_rollback_needs() {
         let state = State {
             generations: vec![
                 generation("g1", GenState::Permanent),
@@ -748,12 +748,12 @@ mod tests {
         assert_eq!(state.prunable(3), ["g2", "g3"]);
         assert_eq!(state.prunable(1), ["g1", "g2", "g3", "g4"]);
 
-        // More to remove than rolled back ones: the oldest retired go next, the newest retired stays.
+        // More to remove than rolled-back ones: the oldest retired go next, the newest retired stays.
         let state = settled(&[Retired, Retired, RolledBack, Permanent]);
         assert_eq!(state.prunable(2), ["g1", "g3"]);
         assert_eq!(state.prunable(3), ["g3"]);
 
-        // Only rolled back generations besides the permanent one: the oldest go.
+        // Only rolled-back generations besides the permanent one: the oldest go.
         let state = settled(&[RolledBack, RolledBack, Permanent]);
         assert_eq!(state.prunable(2), ["g1"]);
         assert_eq!(state.prunable(1), ["g1", "g2"]);

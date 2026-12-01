@@ -1281,8 +1281,8 @@ impl Daemon {
 // ------------------------------------------------------------ pruning
 
 impl Daemon {
-    /// Remove generations so that the manifest's `keep` remain, rolled back ones first (`State::prunable` says which). It takes
-    /// the step slot, so no stage, test or switch uses a generation while it goes.
+    /// Remove generations so that the manifest's `keep` remain, rolled-back ones first (`State::prunable` says
+    /// which). It takes the step slot, so no stage, test or switch uses a generation while it goes.
     pub(super) fn prune(&self, out: &mut Out) -> R<PruneResult> {
         let _busy = self.begin("prune", Slot::Step)?;
         let m = self.manifest();
