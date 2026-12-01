@@ -401,7 +401,8 @@ test('a low disk is told once per episode: claim while low and unclaimed, clear 
 
   // Of two hosts that see the disk low at once, one claims; once its claim is removed (a failed delivery) the next tick claims.
   const file = join(scratch(t), 'disk-low')
-  assert.deepEqual(await Promise.all([claim(file), claim(file)]), [true, false])
+  // Either open may reach the file system first, so only the count of winners is fixed.
+  assert.deepEqual((await Promise.all([claim(file), claim(file)])).sort(), [false, true])
   rmSync(file)
   assert.equal(diskStep(low, existsSync(file) ? a : undefined, b), 'claim')
 })
