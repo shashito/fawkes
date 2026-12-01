@@ -342,14 +342,15 @@ test_copy = "node /path/to/fawkes/ultimate/fawkes/storage.ts test-copy {home} {t
   `index.json` last, so a snapshot counts once it is whole. Every chapter goes in, not only the active one: a new
   generation that applies a pending switch can migrate a chapter that was not active.
 - **restore** (after the failed generation stopped, before the old one starts) checks the whole snapshot first: no
-  index, a corrupt one, a name that is not one of those files or a missing copy fails with nothing touched. Then
+  index, a corrupt one, a name that is not one of those files, an index that does not name each of the four files
+  of the home (one written before the hooks covered chapters) or a missing copy fails with nothing touched. Then
   each file is copied beside the live one and renamed over it, a database after its `-wal`, `-shm` and `-journal`
   were removed. A file that did not exist at the snapshot is deleted, and so are the databases of a chapter that
   appeared after it (the other files in that chapter's folder stay); a chapter that disappeared comes back. Every
   file is as it was or wholly restored, and a restore that failed is safe to run again.
 - **test-copy** (while the app runs and writes) copies every database present, chapters included and rows that are
-  still only in the `-wal` too, and the two JSON files into the test home, so the test run opens the same chapter
-  the live app does.
+  still only in the `-wal` too, and the two JSON files into the test home, so the test run opens the chapter the
+  next live start would.
 
 A database is copied with `VACUUM INTO` (one read transaction, waiting up to 10 s for a lock), never with a file copy
 of a live database, which loses the `-wal`; only a restore copies the snapshot's finished file as it is. The two JSON

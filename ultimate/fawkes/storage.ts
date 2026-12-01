@@ -124,7 +124,7 @@ function copyPlain(source: string, target: string, mode: number, beforeRename?: 
   const temp = `${target}.tmp`
   for (const leftover of withCompanions(temp)) remove(leftover)
   try {
-    mkdirSync(dirname(target), { recursive: true })
+    const made = mkdirSync(dirname(target), { recursive: true })
     copyFileSync(source, temp)
     chmodSync(temp, mode)
     const fd = openSync(temp, 'r')
@@ -136,6 +136,10 @@ function copyPlain(source: string, target: string, mode: number, beforeRename?: 
     beforeRename?.()
     renameSync(temp, target)
     syncDirectory(target)
+    // A folder made here (a chapter that disappeared) survives a power loss only once each parent is synced too.
+    if (made) for (let dir = dirname(target); dir !== dirname(made) && dir !== dirname(dir); dir = dirname(dir)) {
+      syncDirectory(dir)
+    }
   } catch (error) {
     remove(temp)
     throw new Error(`cannot copy ${source} to ${target}: ${message(error)}`)

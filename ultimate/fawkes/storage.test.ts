@@ -242,7 +242,7 @@ test('test-copy carries every chapter database and chapters.json into the test h
     const chapter = walDatabase(chapterFile(home, 'fleet-and-release', 'state.sqlite'), 3)
     walDatabase(chapterFile(home, 'other', 'trace.sqlite'), 2).close()
     writeFileSync(join(home, 'chapters.json'), chaptersJson('fleet-and-release'))
-    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"next"}')
+    writeFileSync(join(home, 'pending-chapter.json'), '{"to":"next"}')
     // Not chapters: a file, a bad name and a seed are left behind.
     writeFileSync(join(home, 'chapters', 'notes.txt'), 'x')
     walDatabase(chapterFile(home, 'Bad', 'state.sqlite'), 1).close()
@@ -253,7 +253,7 @@ test('test-copy carries every chapter database and chapters.json into the test h
     assert.equal(count(join(copy, 'chapters/fleet-and-release/state.sqlite')), 3)
     assert.equal(count(join(copy, 'chapters/other/trace.sqlite')), 2)
     assert.equal(readFileSync(join(copy, 'chapters.json'), 'utf8'), chaptersJson('fleet-and-release'))
-    assert.equal(readFileSync(join(copy, 'pending-chapter.json'), 'utf8'), '{"name":"next"}')
+    assert.equal(readFileSync(join(copy, 'pending-chapter.json'), 'utf8'), '{"to":"next"}')
     assert.equal(existsSync(join(copy, 'chapters/Bad')), false)
     assert.equal(existsSync(join(copy, 'chapters/notes.txt')), false)
     assert.equal(existsSync(join(copy, 'chapters/other/seed.json')), false)
@@ -285,21 +285,21 @@ test('a restore removes a chapter database that appeared after the snapshot, and
 test('a restore recreates a chapter that disappeared, and puts pending-chapter.json as it was', async () => {
   await world(({ home, snap }) => {
     walDatabase(chapterFile(home, 'gone', 'state.sqlite'), 4).close()
-    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"next"}')
+    writeFileSync(join(home, 'pending-chapter.json'), '{"to":"next"}')
     assert.equal(hook('snapshot', home, snap).status, 0)
 
     rmSync(join(home, 'chapters'), { recursive: true })
-    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"other"}')
+    writeFileSync(join(home, 'pending-chapter.json'), '{"to":"other"}')
     assert.equal(hook('restore', snap, home).status, 0)
     assert.equal(count(join(home, 'chapters/gone/state.sqlite')), 4)
-    assert.equal(readFileSync(join(home, 'pending-chapter.json'), 'utf8'), '{"name":"next"}')
+    assert.equal(readFileSync(join(home, 'pending-chapter.json'), 'utf8'), '{"to":"next"}')
 
     // Absent at the snapshot: removed by a restore.
     rmSync(snap, { recursive: true })
     mkdirSync(snap)
     rmSync(join(home, 'pending-chapter.json'))
     assert.equal(hook('snapshot', home, snap).status, 0)
-    writeFileSync(join(home, 'pending-chapter.json'), '{"name":"late"}')
+    writeFileSync(join(home, 'pending-chapter.json'), '{"to":"late"}')
     assert.equal(hook('restore', snap, home).status, 0)
     assert.equal(existsSync(join(home, 'pending-chapter.json')), false)
   })
