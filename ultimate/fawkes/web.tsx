@@ -1,3 +1,7 @@
+/**
+ * The React facet, for an Ultimate before 99960bb3; `web.solid.tsx` is the same for a newer one. Both lay out what
+ * `view.ts` decides, so a change to what they say goes there.
+ */
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -13,23 +17,24 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { actionRef, api, cn, defineWebExtension, formatAgo, useAction, useNow } from '@/sdk'
-import {
-  causeText,
-  diskText,
-  eventLine,
-  gigabytes,
-  lastSwitched,
-  lowDisk,
-  outcomeText,
-  rollbackEvent,
-  storageText,
-} from './facts.ts'
-import { itemOf, lastOutcome, running } from './item.ts'
+import { eventLine } from './facts.ts'
+import { itemOf } from './item.ts'
 import { REEXEC_WHEN, releaseNote } from './release.ts'
-import { allows, awaitingConfirm, outdated, restoreFailed, rollbackNote, upgradeRefusal } from './step.ts'
-import type { FawkesState, Generation, SetupPreview, SetupStep } from './types.ts'
-
-type Supervised = Extract<FawkesState, { supervised: true }>
+import { awaitingConfirm } from './step.ts'
+import type { FawkesState, SetupPreview, SetupStep } from './types.ts'
+import {
+  behindText,
+  clock,
+  countdown,
+  generationRows,
+  itemLabel,
+  itemTone,
+  popupOf,
+  recentEvents,
+  refreshEvery,
+  setupLabel,
+} from './view.ts'
+import type { Icon, Label, Supervised, Tone } from './view.ts'
 
 /** No arguments → what the status line shows. */
 const StateAction = actionRef<null, FawkesState>('fawkes', 'state')
@@ -48,88 +53,78 @@ const statusButton =
   '-mx-1 flex cursor-pointer items-center gap-1.5 rounded-sm px-1 transition-colors hover:bg-accent'
 const smallButton = 'h-7 font-sans text-[12px]'
 
-const countdown = (deadline: string, now: number) => {
-  const left = Math.max(0, Math.round((Date.parse(deadline) - now) / 1000))
-  return `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`
+const toneText: Record<Tone, string> = {
+  muted: 'text-muted-foreground',
+  foreground: 'text-foreground',
+  brand: 'text-brand',
+  success: 'text-success',
+  warning: 'text-warning',
+  error: 'text-error',
 }
 
-/** A time the daemon sent, as the user's clock shows it. */
-const clock = (iso: string) => new Date(iso).toLocaleTimeString()
+const icons: Record<Icon, typeof CheckIcon> = {
+  check: CheckIcon,
+  alert: TriangleAlertIcon,
+  timer: TimerIcon,
+  loader: LoaderCircleIcon,
+  down: ArrowDownIcon,
+  wrench: WrenchIcon,
+}
 
-const genTone: Partial<Record<Generation['state'], string>> = {
-  permanent: 'text-success',
-  current: 'text-brand',
-  rolled_back: 'text-error',
-  test_failed: 'text-error',
-  tested: 'text-foreground',
+/** An item's icon and words, the part in `wide` hidden on a narrow screen. */
+function ItemLabel({ label }: { label: Label }) {
+  const Glyph = icons[label.icon]
+  return (
+    <>
+      <Glyph className={cn('size-3', label.icon === 'loader' && 'animate-spin')} />
+      {label.text}
+      {label.wide && <span className="max-md:hidden">{label.wide}</span>}
+    </>
+  )
+}
+
+function Warning({ text, className = 'text-warning' }: { text: string; className?: string }) {
+  return (
+    <div className={cn('flex items-start gap-1.5', className)}>
+      <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
+      <span>{text}</span>
+    </div>
+  )
 }
 
 function Generations({ state }: { state: Supervised }) {
-  const rows = state.generations.slice(-5).reverse()
+  const rows = generationRows(state)
   if (!rows.length) return <div className="text-muted-foreground">No generations yet.</div>
   return (
     <ul className="space-y-0.5">
-      {rows.map((g) => {
-        const note =
-          g.state === 'rolled_back'
-            ? causeText(g.rollback_cause, g.rollback_reason)
-            : g.id === state.generation
-              ? 'this one'
-              : g.test
-                ? `test ${g.test.seconds.toFixed(1)}s`
-                : ''
-        return (
-          <li className="flex min-w-0 gap-2" key={g.id}>
-            <span className={cn('w-7 shrink-0', g.id === state.generation && 'text-brand')}>{g.id}</span>
-            <span className="w-24 shrink-0 truncate text-muted-foreground" title={g.commit}>
-              {g.commit.slice(0, 8)}
-            </span>
-            <span className={cn('w-20 shrink-0', genTone[g.state] ?? 'text-muted-foreground')}>
-              {g.state.replace('_', ' ')}
-            </span>
-            <span className="min-w-0 truncate text-muted-foreground" title={g.rollback_reason ?? note}>
-              {note}
-            </span>
-          </li>
-        )
-      })}
+      {rows.map((row) => (
+        <li className="flex min-w-0 gap-2" key={row.id}>
+          <span className={cn('w-7 shrink-0', row.running && 'text-brand')}>{row.id}</span>
+          <span className="w-24 shrink-0 truncate text-muted-foreground" title={row.commit}>
+            {row.short}
+          </span>
+          <span className={cn('w-20 shrink-0', toneText[row.tone])}>{row.state}</span>
+          <span className="min-w-0 truncate text-muted-foreground" title={row.title}>
+            {row.note}
+          </span>
+        </li>
+      ))}
     </ul>
   )
 }
 
 /** The upgrade this process started: the step `fawkes upgrade` is on (the daemon's `busy`), or how it failed. */
-function UpgradeRow({ state }: { state: Supervised }) {
-  const { upgrade, status } = state
-  if (!upgrade) return null
-  const { error, result } = upgrade
-  const progress = running(upgrade)
-    ? state.events.findLast((event) => event.kind === 'progress' && event.seq > upgrade.since)
-    : undefined
+function UpgradeRow({ line }: { line: NonNullable<ReturnType<typeof popupOf>['upgrade']> }) {
   return (
     <div>
-      Upgrade to {upgrade.ref}:{' '}
-      {upgrade.state === 'failed' ? (
-        <span className="text-error">failed{error?.step ? ` at its ${error.step} step` : ''}</span>
-      ) : upgrade.state === 'switched' ? (
-        <span className="text-brand">
-          switched to {result?.generation}
-          {result?.existing ? ' (already built)' : ''}
-        </span>
-      ) : (
-        <span className="text-brand">{upgrade.state === 'fetching' ? 'fetching' : (status?.busy ?? 'starting')}</span>
-      )}
-      {progress && (
-        <div className="truncate text-muted-foreground" title={progress.message}>
-          {progress.message}
+      Upgrade to {line.ref}: <span className={line.failed ? 'text-error' : 'text-brand'}>{line.text}</span>
+      {line.progress && (
+        <div className="truncate text-muted-foreground" title={line.progress}>
+          {line.progress}
         </div>
       )}
-      {error && (
-        <pre className="max-h-32 overflow-auto whitespace-pre-wrap text-error">
-          {error.code ? `${error.code}: ` : ''}
-          {error.message}
-        </pre>
-      )}
-      {error?.log && <div className="truncate text-muted-foreground" title={error.log}>log: {error.log}</div>}
+      {line.error && <pre className="max-h-32 overflow-auto whitespace-pre-wrap text-error">{line.error}</pre>}
+      {line.log && <div className="truncate text-muted-foreground" title={line.log}>log: {line.log}</div>}
     </div>
   )
 }
@@ -164,30 +159,9 @@ function ReleaseRow({ state }: { state: Supervised }) {
   )
 }
 
-/** How the latest switch ended, when it rolled back: its cause in words, where it went, what became of the storage. */
-function LastSwitch({ state }: { state: Supervised }) {
-  const last = lastOutcome(state)
-  if (!last || last.decided.state === 'permanent') return null
-  const event = rollbackEvent(state.events, last.target.id)
-  const details = [
-    event?.to && `back to ${event.to}`,
-    event?.storage && storageText(event.storage),
-    last.target.rolled_back_at && clock(last.target.rolled_back_at),
-  ].filter(Boolean)
-  return (
-    <div className="flex items-start gap-1.5 text-error">
-      <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
-      <span>
-        {outcomeText(last.decided)}
-        {details.length > 0 && <span className="text-muted-foreground"> · {details.join(' · ')}</span>}
-      </span>
-    </div>
-  )
-}
-
 /** The latest events that changed something, newest first, each said from its fields. */
 function Recent({ state }: { state: Supervised }) {
-  const events = state.events.filter((event) => event.kind !== 'progress').slice(-4).reverse()
+  const events = recentEvents(state)
   if (!events.length) return null
   return (
     <ul className="space-y-0.5 border-t border-border/60 pt-2 text-muted-foreground">
@@ -204,59 +178,21 @@ function Recent({ state }: { state: Supervised }) {
 }
 
 function Popup({ state, act, busy }: { state: Supervised; act: (name: string) => void; busy?: string }) {
-  const { status, upgrade, behind, confirming } = state
-  const pending = awaitingConfirm(status)
+  const view = popupOf(state)
+  const { pending, behind } = view
   const now = useNow(1000, Boolean(pending))
-  const rollbackText = rollbackNote(status)
-  const old = outdated(status)
-  const disk = lowDisk(status)
-  // Only what the daemon would accept right now (`status.actions`). An older daemon sends no actions: its pending
-  // switch keeps both ways out, as the server actions accept them.
-  const canConfirm = !!pending && (old ? true : allows(status, `confirm ${pending.generation}`))
-  const canRollback = old ? !!pending || restoreFailed(status) : allows(status, 'rollback')
-  const canUpgrade = !!behind?.count && !running(upgrade) && !upgradeRefusal(status)
-  // The ref still points at the commit the latest switch rolled back from (`behind` has short shas, newest first).
-  const last = lastOutcome(state)
-  const head = behind?.commits[0]?.sha
-  const retry =
-    last?.decided.state === 'rolled_back' && head && last.target.commit.startsWith(head) ? last : undefined
   return (
     <>
       <div className="border-b border-border/70 px-3 py-2 text-[11.5px]">
         <div className="section-label">Fawkes</div>
-        <div className="text-muted-foreground">
-          {status?.name ?? 'ultimate'} · running {state.generation}
-          {status?.permanent && status.permanent !== state.generation && ` · permanent ${status.permanent}`}
-          {status?.version && ` · daemon ${status.version}`}
-        </div>
+        <div className="text-muted-foreground">{view.header}</div>
       </div>
       <div className="space-y-2 px-3 py-2 text-[11.5px] leading-[1.55]">
-        {!state.connected && (
-          <div className="flex items-start gap-1.5 text-warning">
-            <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
-            <span>The Fawkes daemon does not answer{state.error ? `: ${state.error}` : ''}. Retrying.</span>
-          </div>
-        )}
-        {old && (
-          <div className="flex items-start gap-1.5 text-warning">
-            <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
-            <span>{old}.</span>
-          </div>
-        )}
-        {disk && (
-          <div className="flex items-start gap-1.5 text-warning">
-            <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
-            <span>
-              Disk low: {diskText(disk)}. Upgrades are refused below {gigabytes(disk.min_free)} (the manifest's min_free);
-              free disk space.
-            </span>
-          </div>
-        )}
-        {rollbackText && (
-          <div className={cn('flex items-start gap-1.5', restoreFailed(status) ? 'text-error' : 'text-warning')}>
-            <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
-            <span>{rollbackText}.</span>
-          </div>
+        {view.disconnected && <Warning text={view.disconnected} />}
+        {view.outdated && <Warning text={view.outdated} />}
+        {view.disk && <Warning text={view.disk} />}
+        {view.rollback && (
+          <Warning className={view.rollback.failed ? 'text-error' : 'text-warning'} text={view.rollback.text} />
         )}
         {pending && (
           <div>
@@ -264,22 +200,27 @@ function Popup({ state, act, busy }: { state: Supervised; act: (name: string) =>
             {pending.generation} must be confirmed within{' '}
             <span className="text-warning">{countdown(pending.deadline, now)}</span>, or it rolls back to{' '}
             {pending.previous ?? 'nothing'} (code and storage).
-            {pending.generation === state.generation && confirming?.state === 'checking' && (
-              <div className="text-muted-foreground">
-                Confirms itself once its checks pass{confirming.detail ? `; ${confirming.detail}` : ''}.
-              </div>
-            )}
-            {confirming?.state === 'refused' && <div className="text-error">{confirming.reason}</div>}
+            {pending.checking && <div className="text-muted-foreground">{pending.checking}</div>}
+            {pending.refused && <div className="text-error">{pending.refused}</div>}
           </div>
         )}
-        {!pending && !rollbackText && <LastSwitch state={state} />}
-        <UpgradeRow state={state} />
-        {!pending && behind && (
+        {view.lastSwitch && (
+          <div className="flex items-start gap-1.5 text-error">
+            <TriangleAlertIcon className="mt-0.5 size-3 shrink-0" />
+            <span>
+              {view.lastSwitch.text}
+              {view.lastSwitch.details.length > 0 && (
+                <span className="text-muted-foreground"> · {view.lastSwitch.details.join(' · ')}</span>
+              )}
+            </span>
+          </div>
+        )}
+        {view.upgrade && <UpgradeRow line={view.upgrade} />}
+        {behind && (
           <div>
             {behind.count ? (
               <>
-                {behind.ref} has {behind.count} {behind.count === 1 ? 'commit' : 'commits'} this generation
-                lacks
+                {behindText(behind)}
                 <ul className="mt-0.5 space-y-0.5">
                   {behind.commits.slice(0, 5).map((commit) => (
                     <li className="flex min-w-0 gap-2" key={commit.sha}>
@@ -297,11 +238,7 @@ function Popup({ state, act, busy }: { state: Supervised; act: (name: string) =>
                 <span className="text-success">Up to date</span> with {behind.ref}
               </>
             )}
-            {retry && (
-              <div className="text-warning">
-                That is the commit {retry.target.id} rolled back from; an upgrade builds it again.
-              </div>
-            )}
+            {view.retry && <div className="text-warning">{view.retry}</div>}
             {behind.error && <div className="text-error">Last check failed: {behind.error}</div>}
           </div>
         )}
@@ -313,15 +250,10 @@ function Popup({ state, act, busy }: { state: Supervised; act: (name: string) =>
       </div>
       <div className="flex items-center justify-between gap-2 border-t border-border/70 px-3 py-1.5">
         <span className="text-[10.5px] text-muted-foreground">
-          {/* The comparison runs every minute; when the clone was last fetched is what says how fresh it is. */}
-          {behind?.fetchedAt
-            ? `fetched ${formatAgo(behind.fetchedAt, Date.now(), { ago: true })}`
-            : behind
-              ? `checked ${formatAgo(behind.checkedAt, Date.now(), { ago: true })}`
-              : ''}
+          {view.freshness ? `${view.freshness.verb} ${formatAgo(view.freshness.at, Date.now(), { ago: true })}` : ''}
         </span>
         <div className="flex items-center gap-1">
-          {!pending && (
+          {view.canCheck && (
             <Button
               className={cn(smallButton, 'text-muted-foreground')}
               disabled={!!busy}
@@ -333,23 +265,23 @@ function Popup({ state, act, busy }: { state: Supervised; act: (name: string) =>
               {busy === 'check' ? 'Checking…' : 'Check now'}
             </Button>
           )}
-          {canRollback && (
+          {view.canRollback && (
             <Button
               className={smallButton}
               disabled={!!busy}
               onClick={() => act('rollback')}
               size="sm"
-              variant={canConfirm ? 'ghost' : 'outline'}
+              variant={view.canConfirm ? 'ghost' : 'outline'}
             >
               {busy === 'rollback' ? 'Rolling back…' : 'Roll back'}
             </Button>
           )}
-          {canConfirm && (
+          {view.canConfirm && (
             <Button className={smallButton} disabled={!!busy} onClick={() => act('confirm')} size="sm" variant="outline">
               {busy === 'confirm' ? 'Confirming…' : 'Confirm'}
             </Button>
           )}
-          {canUpgrade && (
+          {view.canUpgrade && (
             <Button className={smallButton} disabled={!!busy} onClick={() => act('upgrade')} size="sm" variant="outline">
               Upgrade
             </Button>
@@ -452,26 +384,19 @@ function SetupCard() {
   )
 }
 
-/**
- * Muted, like the item of a current generation: a host not under Fawkes offers to be set up, and once `init.ts` has run,
- * says it is ready for the steps left, which its card lists (`setupSteps` in `init.ts`).
- */
+/** The item of a host not under Fawkes (`setupLabel`), with the setup card. */
 function SetupItem({ ready }: { ready: boolean }) {
+  const label = setupLabel(ready)
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           className={cn(statusButton, 'text-muted-foreground/70 hover:text-foreground')}
           data-fawkes-setup
-          title={
-            ready
-              ? 'Set up for Fawkes: finish in a terminal with the steps on this card'
-              : 'Run this Ultimate under the Fawkes supervisor'
-          }
+          title={label.title}
           type="button"
         >
-          <WrenchIcon className="size-3" />
-          fawkes<span className="max-md:hidden"> · {ready ? 'ready' : 'set up'}</span>
+          <ItemLabel label={label} />
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[26rem] max-w-[calc(100vw-1rem)] p-0 font-mono" side="top">
@@ -486,11 +411,11 @@ function Fawkes() {
   const { data, refetch } = useAction(StateAction, null, { onError: () => {} })
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
-  const live = data?.supervised && (data.status?.pending || data.status?.busy || running(data.upgrade))
+  const every = refreshEvery(data)
   useEffect(() => {
-    const timer = setInterval(() => void refetch(), live ? 2000 : 30_000)
+    const timer = setInterval(() => void refetch(), every)
     return () => clearInterval(timer)
-  }, [refetch, live])
+  }, [refetch, every])
   const now = useNow(1000, Boolean(data?.supervised && awaitingConfirm(data.status)))
   if (!data?.supervised) return data?.setup ? <SetupItem ready={data.ready} /> : null
   const act = (name: string) => {
@@ -507,85 +432,17 @@ function Fawkes() {
       })
   }
   const item = itemOf(data)
-  const pending = awaitingConfirm(data.status)
-  const release = releaseNote(data.release, data.status)
-  const label =
-    item === 'disconnected' ? (
-      <>
-        <TriangleAlertIcon className="size-3" />
-        fawkes
-      </>
-    ) : item === 'pending' ? (
-      <>
-        <TimerIcon className="size-3" />
-        {pending!.generation === data.generation ? 'confirming' : pending!.generation} {countdown(pending!.deadline, now)}
-      </>
-    ) : item === 'rolling_back' ? (
-      <>
-        <LoaderCircleIcon className="size-3 animate-spin" />
-        rolling back {data.status!.pending!.generation}
-      </>
-    ) : item === 'restore_failed' ? (
-      <>
-        <TriangleAlertIcon className="size-3" />
-        restore failed
-      </>
-    ) : item === 'outdated' ? (
-      <>
-        <TriangleAlertIcon className="size-3" />
-        fawkes too old
-      </>
-    ) : item === 'upgrading' ? (
-      <>
-        <LoaderCircleIcon className="size-3 animate-spin" />
-        {data.upgrade?.state === 'fetching' ? 'fetching' : (data.status?.busy ?? 'upgrading')}
-      </>
-    ) : item === 'failed' ? (
-      <>
-        <TriangleAlertIcon className="size-3" />
-        upgrade failed
-      </>
-    ) : item === 'rolled_back' ? (
-      <>
-        <TriangleAlertIcon className="size-3" />
-        {lastSwitched(data.generations)!.id} rolled back
-      </>
-    ) : item === 'disk_low' ? (
-      <>
-        <TriangleAlertIcon className="size-3" />
-        disk low<span className="max-md:hidden"> · {gigabytes(data.status!.disk!.free)} free</span>
-      </>
-    ) : item === 'behind' ? (
-      <>
-        <ArrowDownIcon className="size-3" />
-        {data.behind!.count} new<span className="max-md:hidden"> · upgrade</span>
-      </>
-    ) : (
-      <>
-        <CheckIcon className="size-3" />
-        {data.generation}
-        {release && <span className="max-md:hidden">· fawkes {release.version}</span>}
-      </>
-    )
+  const tone = itemTone(item)
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
-          className={cn(
-            statusButton,
-            item === 'current'
-              ? 'text-muted-foreground/70 hover:text-foreground'
-              : ['failed', 'rolled_back', 'restore_failed', 'disconnected'].includes(item)
-                ? 'text-error'
-                : item === 'pending' || item === 'outdated' || item === 'disk_low'
-                  ? 'text-warning'
-                  : 'text-brand',
-          )}
+          className={cn(statusButton, tone === 'muted' ? 'text-muted-foreground/70 hover:text-foreground' : toneText[tone])}
           data-fawkes
           title="Generations of this Ultimate under Fawkes"
           type="button"
         >
-          {label}
+          <ItemLabel label={itemLabel(data, item, now)} />
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[26rem] max-w-[calc(100vw-1rem)] p-0 font-mono" side="top">
