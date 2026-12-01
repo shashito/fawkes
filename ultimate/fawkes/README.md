@@ -94,7 +94,7 @@ but run with a home of their own, so they never confirm, upgrade or roll back th
   which turns off what previews skip. The preview's branch and checkouts are removed after the run.
   On an Ultimate with `seedUserHome` (99960bb3 and later) the private user home copies `~/.ultimate/extensions`
   without their `node_modules` (it skips `.git` and `node_modules` and dereferences links). So in the test run a user
-  extension with dependencies of its own fails to load (here: sandbox, greenpt, link-reload and phone), while live it
+  extension with npm dependencies of its own fails to load, while live it
   loads. That is harmless: a user or project extension's failure never blocks a confirm, and the test run ends early
   only for a failed built-in facet (see "The hold and the confirm").
 
@@ -332,7 +332,9 @@ state) and the rest, and type-checks the server facet and the web facet the chec
 Solid, `web.tsx` before) against an Ultimate checkout: `$ULTIMATE`, else `ultimateCheck` in the repository's
 `.ultimate/settings.json` (a path, or `live` for the generation the reachable Fawkes daemon runs, falling back to
 `~/Code/ultimate` with a note), else `~/Code/ultimate`; `ultimate/check --which` prints it. The lander and
-`scripts/check` run it when `ultimate/` differs from `main`.
+`scripts/check` run it when `ultimate/` differs from `main`. They check one facet only, so after a change to either
+facet or to `view.ts`, check the other against an Ultimate of the other kind too: for example
+`ULTIMATE=~/.fawkes/<app>/current ultimate/check`, with an app whose generation runs Solid or React.
 
 ## Storage hooks
 
