@@ -64,6 +64,11 @@ itself, so a landing or a merge in the clone no longer goes live before it is in
 `update` extension off in that host (`"extensions": { "disable": ["update"] }`, which `init.ts` writes): it would move a
 clone the host does not run from.
 
+The browser facet exists twice: `web.solid.tsx` (Solid), which Ultimate 99960bb3 and later load, and `web.tsx` (React),
+which older Ultimates load and a newer one shows as an error card. Both draw the same status-line item, popover and
+setup card, and the same `fawkes.note` hider. What they show (labels, colours, popover rows, which buttons appear) is
+computed once in `view.ts`; the two facets only lay it out.
+
 ## The manifest
 
 `start.ts` is the manifest's `start` and `health.ts` its `health.command` (see `examples/ultimate.toml` in the Fawkes
@@ -87,6 +92,11 @@ but run with a home of their own, so they never confirm, upgrade or roll back th
   test (`extensions/instance/server.ts`): a private user home inside the copy (`~/.ultimate` copied, the rest linked
   back), a git guard that never pushes and moves only the preview's own branches, and `ULTIMATE_INSTANCE_OWNER`,
   which turns off what previews skip. The preview's branch and checkouts are removed after the run.
+  On an Ultimate with `seedUserHome` (99960bb3 and later) the private user home copies `~/.ultimate/extensions`
+  without their `node_modules` (it skips `.git` and `node_modules` and dereferences links). So in the test run a user
+  extension with dependencies of its own fails to load (here: sandbox, greenpt, link-reload and phone), while live it
+  loads. That is harmless: a user or project extension's failure never blocks a confirm, and the test run ends early
+  only for a failed built-in facet (see "The hold and the confirm").
 
 In both phases it first links the generation's `node_modules/ultimate` to the generation itself (`own-code.ts`).
 Ultimate loads extensions through Vite, which resolves every package in the generation's `node_modules` from there
@@ -317,8 +327,9 @@ from fields), `release.test.ts` (versions, the redirect's tag and what the popov
 `fetchEvery` setting and the shared `FETCH_HEAD` gate, on a clone with a local bare `origin`), `tasks.test.ts` (the
 `afterUpgrade` and `autofix` settings, claims and locks, the install time, the reviewed tips on a real repository, the autofix
 decision, the texts and who owns an extension's folder), `fleet.test.ts` (the `fleet` action's call, its environment
-and its view), `step.test.ts` (`projectProgress` from `step` alone) and the rest, and
-type-checks both facets against an Ultimate checkout: `$ULTIMATE`, else `ultimateCheck` in the repository's
+and its view), `step.test.ts` (`projectProgress` from `step` alone), `view.test.ts` (what the status line and popover say, from the
+state) and the rest, and type-checks the server facet and the web facet the checked Ultimate loads (`web.solid.tsx` with
+Solid, `web.tsx` before) against an Ultimate checkout: `$ULTIMATE`, else `ultimateCheck` in the repository's
 `.ultimate/settings.json` (a path, or `live` for the generation the reachable Fawkes daemon runs, falling back to
 `~/Code/ultimate` with a note), else `~/Code/ultimate`; `ultimate/check --which` prints it. The lander and
 `scripts/check` run it when `ultimate/` differs from `main`.
