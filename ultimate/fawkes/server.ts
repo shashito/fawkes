@@ -939,8 +939,12 @@ export default function fawkesExtension(host: ExtensionHost) {
     const release = () => void (releaseCheck && checkRelease(host))
     // The ticks run tasks that commit, so they run only while the host is open: a shutdown releases, closes the
     // Harness and only then closes the extensions, and a failed core swap releases and opens again in this process.
+    // Ultimate 8cbec42f (after a4bf59ee, which removed onRelease) ends an open by disposing the stack onOpen gets;
+    // older ones call onOpen without it and end the open with onRelease. Drop the onRelease call once every kept
+    // generation of every host contains 8cbec42f.
     let stopTimers: (() => void) | undefined
-    host.onOpen(async () => {
+    host.onOpen(async (opened?: AsyncDisposableStack) => {
+      opened?.defer(async () => stopTimers?.())
       if (stopTimers) return
       const first = setTimeout(quiet, 30_000)
       const timer = setInterval(quiet, 60_000)
@@ -957,7 +961,8 @@ export default function fawkesExtension(host: ExtensionHost) {
         stopTimers = undefined
       }
     })
-    host.onRelease(async () => stopTimers?.())
+    if ('onRelease' in host)
+      (host.onRelease as (callback: () => Promise<void>) => void)(async () => stopTimers?.())
     host.onClose(async () => stopTimers?.())
   }
   host.onClose(async () => {
