@@ -113,8 +113,15 @@ release answer="":
     fi
     git tag -m "Fawkes $version" "$tag"
     git push origin "$tag"
-    sleep 5
-    gh run watch --exit-status "$(gh run list --workflow release.yml --branch "$tag" --limit 1 --json databaseId --jq '.[0].databaseId')"
+    # GitHub lists the run a few seconds after the push, sometimes many: wait up to 60 s for it, then follow it.
+    run=
+    for _ in $(seq 30); do
+        run=$(gh run list --workflow release.yml --branch "$tag" --limit 1 --json databaseId --jq '.[0].databaseId // empty') || run=
+        [ -z "$run" ] || break
+        sleep 2
+    done
+    [ -n "$run" ] || { echo "$tag is pushed, but GitHub lists no Release run for it after 60 s; find it with: gh run list --workflow release.yml --branch $tag" >&2; exit 1; }
+    gh run watch --exit-status "$run"
 
 # Remove this checkout's target/ (about 2 GB).
 clean:
