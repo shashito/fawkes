@@ -1,6 +1,6 @@
 ---
 name: free-disk
-description: Free disk space taken by Fawkes work on this Mac: cargo-clean idle worktrees and lander checkouts and list stale /tmp test folders to remove. Use only when the disk runs low (under about 10 GB free, or a build or test fails with ENOSPC), or when asked to free space.
+description: Free disk space taken by Fawkes work on this Mac: cargo-clean idle worktrees and lander checkouts and list stale /tmp test folders to remove; report the other big items (Claude VM bundles, Colima, caches) to ask the user about. Use only when the disk runs low (under about 10 GB free, or a build or test fails with ENOSPC), or when asked to free space.
 ---
 
 # Free disk
@@ -43,11 +43,35 @@ this file, in the host project at `~/Code/fawkes/.ultimate/skills/free-disk/free
 
    The script deletes nothing itself, so it never waits on a guard hold.
 
+4. **If that was not enough, report the rest.** `free-disk.sh --report` prints the same report, then the sizes of
+   the big items outside Fawkes' work that have filled this disk before, and `docker system df`. It deletes
+   nothing and takes no `--clean` or `--skip`. Give Ashley the lines and ask which to free; nothing there is yours
+   to delete.
+
+## What is free to delete, and what to ask about
+
+Free to delete, without asking:
+
+- An idle worktree's or lander checkout's `target/` (with `--clean`, which leaves busy and skipped ones).
+- A stale `/tmp/fk*` folder the script lists, by its exact path.
+
+Ask Ashley first, each by name and size from `--report`:
+
+- `~/Library/Application Support/Claude/vm_bundles`: the Claude app's sandbox VM. Deleting it
+  frees space only until the app uses its sandbox again, which downloads it anew.
+- Colima: `~/.colima` holds its VM disks, Docker's data inside them; `docker system df` shows what is
+  reclaimable. The prunes for it (`docker image prune -a`, `docker builder prune -a`, `docker volume prune -a`,
+  then `colima ssh -- sudo fstrim -av`) cost `just ci` its images.
+- `~/Library/Developer/Xcode/iOS DeviceSupport`: Xcode downloads it again for a device it needs.
+- `~/.cache`: `act` holds `just ci`'s images and actions, `uv` its packages.
+- `$TMPDIR` (`/var/folders/…/T`): running apps and builds keep files there.
+
 ## Never
 
 - `~/Code/fawkes/target`: worktree setup copies it into each new worktree. The script reports it and leaves it.
 - `/tmp/fawkes-test-ports`: the test harness's port claims. Neither are other `/tmp/fawkes-*` folders removed.
-- `~/.cache/gondolin`, the cargo registry (`~/.cargo/registry`), or anything outside these paths.
+- `~/.cache/gondolin`, the cargo registry (`~/.cargo/registry`), or anything outside these paths, unless Ashley
+  said so for that item.
 - A busy branch's worktree or its `/tmp` folders: skip it, even when the script would find it idle.
 
 ## Reading the result

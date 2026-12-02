@@ -2,12 +2,17 @@
 # Report the disk Fawkes' Ultimate checkouts and test leftovers take, and with --clean free it.
 #
 #   free-disk.sh                              report
+#   free-disk.sh --report                     report, and the other known big items on this Mac
 #   free-disk.sh --clean [--skip <path>]...   also clean, leaving each --skip checkout alone
 #
 # Reports df for the home, the size of each target/ in the Fawkes worktrees, the lander checkouts and
 # ~/Code/fawkes, and the /tmp/fk* and /tmp/fawkes-* folders, then lists the stale /tmp/fk* folders: nothing
 # changed in them within a day and no process has them open. --clean runs `cargo clean` in each worktree and
 # lander checkout that is not skipped and has no process inside it.
+#
+# --report changes nothing either: it adds the sizes of the big items outside Fawkes' work that have filled this
+# disk before (the Claude app's VM bundles, Colima and its Docker data, Xcode's device support, ~/.cache and
+# $TMPDIR). They are not this script's to free; it lists them for whoever asks the user.
 #
 # The script deletes nothing itself: cargo removes the build folders, and whoever runs it removes the listed
 # stale folders with one `rm -rf <path>` each, a literal path the guard extension can read. It never touches
@@ -27,7 +32,7 @@ home=${FREE_DISK_HOME:-$HOME}
 tmp=${FREE_DISK_TMP:-/tmp}
 
 usage() {
-	echo "usage: free-disk.sh [--clean] [--skip <path>]..." >&2
+	echo "usage: free-disk.sh [--report | --clean [--skip <path>]...]" >&2
 	exit 2
 }
 
@@ -40,11 +45,13 @@ resolve() {
 newline='
 '
 clean=
+report=
 # The skipped checkouts, each between newlines.
 skips=$newline
 while [ $# -gt 0 ]; do
 	case $1 in
 	--clean) clean=1 ;;
+	--report) report=1 ;;
 	--skip)
 		[ $# -ge 2 ] || usage
 		skips=$skips$(resolve "$2")$newline
@@ -54,6 +61,8 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
+# The report mode deletes nothing, so it takes neither cleaning nor what cleaning skips.
+if [ -n "$report" ] && [ "$clean$skips" != "$newline" ]; then usage; fi
 
 source=$(resolve "$home/Code/fawkes")
 open=$(mktemp)
@@ -135,6 +144,30 @@ for folder in "$tmp"/fk*; do
 		printf '%s\n' "$folder"
 	fi
 done
+
+# One big item outside Fawkes' work: its size, its path and what it is, when it exists.
+item() {
+	if [ -e "$1" ]; then printf '  %6s  %s (%s)\n' "$(human "$(kilobytes "$1")")" "$1" "$2"; fi
+}
+
+if [ -n "$report" ]; then
+	echo
+	echo "Elsewhere on this Mac, to ask the user about before deleting any:"
+	item "$home/Library/Application Support/Claude/vm_bundles" "the Claude app's sandbox VM; it comes back whenever the app uses its sandbox"
+	item "$home/.colima" "Colima's VM disks, Docker's data below included"
+	item "$home/Library/Developer/Xcode/iOS DeviceSupport" "Xcode's symbols for each iOS version a device ran"
+	item "$home/.cache" "tool caches, the two big ones below"
+	item "$home/.cache/act" "act's images and actions, for just ci"
+	item "$home/.cache/uv" "uv's packages"
+	if [ -n "${TMPDIR:-}" ]; then item "${TMPDIR%/}" "this user's temporary folder"; fi
+	echo
+	echo "Docker in Colima (docker system df):"
+	if command -v docker >/dev/null 2>&1 && docker system df >"$output" 2>&1; then
+		sed 's/^/  /' "$output"
+	else
+		echo "  no Docker answers (Colima stopped?)"
+	fi
+fi
 
 [ -n "$clean" ] || exit 0
 
