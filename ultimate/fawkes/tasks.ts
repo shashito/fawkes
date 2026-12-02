@@ -160,19 +160,37 @@ export function autofixStep(
 /** The file in the shared folder that says a low-disk episode was told: its claim, removed when the episode ends. */
 export const DISK_LOW = 'disk-low'
 
-export type DiskStep = 'claim' | 'clear' | 'idle'
+/** Beside `disk-low`: the episode's investigation was asked for, whether it began so or escalated from a quiet line. */
+export const DISK_SHORT = 'disk-short'
+
+/** How far above `min_free` the free space stays before the disk needs an investigation: bytes (decimal GB). */
+const SHORT_MARGIN = 1e9
+
+/** Free space within 1 GB of `min_free`, where upgrades are about to be refused. Never with `min_free = 0` (checks off). */
+export const diskShort = (disk: Disk) => disk.min_free > 0 && disk.free < disk.min_free + SHORT_MARGIN
+
+export type DiskStep = 'claim' | 'escalate' | 'clear' | 'idle'
 
 /**
- * What a low disk calls for, from the daemon's `status.disk`, the host that claimed the episode (the manifest its claim
- * file names) and this host's manifest: claim it while the disk is low and nobody has, and end it once the claimer's
- * own daemon says the disk has room. Only the claimer ends it: daemons can disagree (`min_free = 0`, another volume, a
- * restarted daemon inside the recovery margin), and a host that sees room must not reopen an episode another host still
- * sees. No `disk` (an older daemon, or a failed measurement) says nothing about the episode.
+ * What a low disk calls for, from the daemon's `status.disk`, the host that claimed the episode (the manifest its
+ * `disk-low` file names), whether `disk-short` exists and this host's manifest. Claim the episode while the disk is low
+ * and nobody has; its text depends on the band (`diskLowText`): a quiet line from `min_free` + 1 GB up to the daemon's
+ * low line, the investigation below. An episode that began quiet and whose disk then runs short is `escalate`d, for
+ * whichever host sees it first. End it once the claimer's own daemon says the disk has room. Only the claimer ends it:
+ * daemons can disagree (`min_free = 0`, another volume, a restarted daemon inside the recovery margin), and a host that
+ * sees room must not reopen an episode another host still sees. No `disk` (an older daemon, or a failed measurement)
+ * says nothing about the episode.
  */
-export function diskStep(disk: Disk | null | undefined, claimer: string | undefined, me: string): DiskStep {
+export function diskStep(
+  disk: Disk | null | undefined,
+  claimer: string | undefined,
+  shortTold: boolean,
+  me: string,
+): DiskStep {
   if (!disk) return 'idle'
   if (claimer === undefined) return disk.low ? 'claim' : 'idle'
-  return claimer === me && !disk.low ? 'clear' : 'idle'
+  if (claimer === me && !disk.low) return 'clear'
+  return disk.low && diskShort(disk) && !shortTold ? 'escalate' : 'idle'
 }
 
 // ------------------------------------------------ texts
@@ -386,16 +404,23 @@ export function giveUpText(facts: HostFacts & { name: string; path: string; erro
   ].join('\n')
 }
 
-/** The coordinator's message when the disk runs low: find what takes the space and tell the user. */
+/**
+ * The coordinator's message when the disk runs low. From `min_free` + 1 GB up it is one line that asks for nothing: the
+ * host, the free space, that upgrades still run and when Fawkes tells again. Below that (`diskShort`) it asks to find
+ * what takes the space and tell the user, with the facts.
+ */
 export function diskLowText(facts: HostFacts & { disk: Disk; stateDir: string }) {
   const { host, manifest, disk, stateDir } = facts
+  const refused = gigabytes(disk.min_free)
+  if (!diskShort(disk))
+    return `Fawkes: the disk on ${host} is getting low: ${diskText(disk)}. Upgrades still run (they are refused below ${refused}, the manifest's min_free). No action is needed; Fawkes tells you again if it drops below ${gigabytes(disk.min_free + SHORT_MARGIN)}.`
   return [
-    `Fawkes: the disk is low on ${host}: ${diskText(disk)} (the volume of ${stateDir}). Upgrades are refused below ${gigabytes(disk.min_free)} (the manifest's min_free). Find what takes the space (large files in $TMPDIR, caches, build folders, old worktrees) and tell the user what you found; delete nothing without their go.`,
+    `Fawkes: the disk is low on ${host}: ${diskText(disk)} (the volume of ${stateDir}). Upgrades are refused below ${refused} (the manifest's min_free). Find what takes the space (large files in $TMPDIR, caches, build folders, old worktrees) and tell the user what you found; delete nothing without their go.`,
     '',
     'Facts:',
     `- Host: ${host}, manifest ${manifest}`,
     `- Volume of: ${stateDir}`,
     `- Free: ${disk.free} bytes of ${disk.total}`,
-    '- Fawkes tells you once per episode, for all hosts on this machine; it tells you again only after the disk has had room.',
+    '- Fawkes asks this once per episode, for all hosts on this machine; it asks again only after the disk has had room.',
   ].join('\n')
 }

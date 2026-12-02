@@ -384,27 +384,52 @@ test('an extension belongs to the project whose root is its repository; one in a
   assert.deepEqual(await ownerOf(join(root, 'loose'), projects), { path: join(root, 'loose') })
 })
 
-test('a low disk is told once per episode: claim while low and unclaimed, clear once it has room, idle without a measurement', async (t) => {
-  const low = { free: 9.2e9, total: 245e9, low: true, min_free: 10e9 }
+test('a low disk is told once per episode: claim while low and unclaimed, escalate once below min_free + 1 GB, clear once it has room, idle without a measurement', async (t) => {
+  const quiet = { free: 11.5e9, total: 245e9, low: true, min_free: 10e9 }
+  const short = { free: 10.5e9, total: 245e9, low: true, min_free: 10e9 }
   const room = { free: 80e9, total: 245e9, low: false, min_free: 10e9 }
   const [a, b] = ['/h/.fawkes/a.toml', '/h/.fawkes/b.toml']
-  assert.equal(diskStep(low, undefined, a), 'claim')
-  assert.equal(diskStep(low, a, a), 'idle')
-  assert.equal(diskStep(room, a, a), 'clear')
-  assert.equal(diskStep(room, undefined, a), 'idle')
+  assert.equal(diskStep(quiet, undefined, false, a), 'claim')
+  assert.equal(diskStep(short, undefined, false, a), 'claim')
+  assert.equal(diskStep(quiet, a, false, a), 'idle')
+  // An episode that began quiet and then runs short asks once, for whichever host sees it first.
+  assert.equal(diskStep(short, a, false, a), 'escalate')
+  assert.equal(diskStep(short, a, false, b), 'escalate')
+  assert.equal(diskStep(short, a, true, a), 'idle')
+  assert.equal(diskStep(short, a, true, b), 'idle')
+  assert.equal(diskStep(room, a, true, a), 'clear')
+  assert.equal(diskStep(room, a, false, a), 'clear')
+  assert.equal(diskStep(room, undefined, false, a), 'idle')
   // Hosts that disagree (b has min_free = 0, or another volume) keep one episode: b neither ends a's claim nor claims.
-  assert.equal(diskStep(room, a, b), 'idle')
-  assert.equal(diskStep(low, a, b), 'idle')
+  assert.equal(diskStep(room, a, false, b), 'idle')
+  assert.equal(diskStep(quiet, a, false, b), 'idle')
+  // min_free = 0 turns the checks off: never short, so never an escalation.
+  assert.equal(diskStep({ free: 0.5e9, total: 245e9, low: true, min_free: 0 }, a, false, b), 'idle')
   // An older daemon or a failed measurement says nothing, so an episode in progress stays told.
   for (const disk of [null, undefined])
-    for (const claimer of [undefined, a]) assert.equal(diskStep(disk, claimer, a), 'idle')
+    for (const claimer of [undefined, a]) assert.equal(diskStep(disk, claimer, false, a), 'idle')
 
   // Of two hosts that see the disk low at once, one claims; once its claim is removed (a failed delivery) the next tick claims.
   const file = join(scratch(t), 'disk-low')
   // Either open may reach the file system first, so only the count of winners is fixed.
   assert.deepEqual((await Promise.all([claim(file), claim(file)])).sort(), [false, true])
   rmSync(file)
-  assert.equal(diskStep(low, existsSync(file) ? a : undefined, b), 'claim')
+  assert.equal(diskStep(quiet, existsSync(file) ? a : undefined, false, b), 'claim')
+})
+
+test('the disk-low message is one quiet line from min_free + 1 GB up, and below it asks for an investigation', () => {
+  const facts = { host: 'ultimate', manifest: '/m/fawkes.toml', stateDir: '/Users/a/.fawkes/ultimate' }
+  const quiet = diskLowText({ ...facts, disk: { free: 11.5e9, total: 245e9, low: true, min_free: 10e9 } })
+  assert.equal(
+    quiet,
+    "Fawkes: the disk on ultimate is getting low: 11.5 GB free of 245.0 GB. Upgrades still run (they are refused below 10.0 GB, the manifest's min_free). No action is needed; Fawkes tells you again if it drops below 11.0 GB.",
+  )
+  const edge = diskLowText({ ...facts, disk: { free: 11e9, total: 245e9, low: true, min_free: 10e9 } })
+  assert.doesNotMatch(edge, /\n|Find what takes the space|Facts:/)
+  const asked = diskLowText({ ...facts, disk: { free: 10.9e9, total: 245e9, low: true, min_free: 10e9 } })
+  assert.match(asked, /^Fawkes: the disk is low on ultimate: 10\.9 GB free/)
+  assert.match(asked, /Find what takes the space/)
+  assert.match(asked, /\nFacts:\n/)
 })
 
 test('the disk-low message names the volume, the space and the rules, and its facts', () => {
