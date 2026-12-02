@@ -5,7 +5,7 @@
 #
 # Reads only: `git fetch` updates origin/main, and everything else asks git, GitHub (gh) and the local daemons
 # (`fawkes status`). It never pushes, tags, releases, installs or re-executes; the commands it prints are the
-# user's to run.
+# user's to run, except the rerun of a job that never got a runner, which agents run without asking.
 #
 # The checkout is the one this script sits in: run it from the host project, ~/Code/fawkes, where `just
 # release` runs. The version is main's Cargo.toml, not the working tree's. The daemons are those of the
@@ -30,6 +30,14 @@ field() {
 
 commits() {
 	if [ "$1" = 1 ]; then echo "1 commit"; else echo "$1 commits"; fi
+}
+
+# The jobs of run $1 that never got a runner, comma-separated: GitHub cancels a job that waited about 15 minutes for
+# one, and it completes with an empty runner_name. Ashley gave a standing yes to rerun these, and only these.
+stalled() {
+	gh api "repos/$repo/actions/runs/$1/jobs" --jq '[.jobs[]
+		| select(.status == "completed" and .conclusion == "cancelled" and (.runner_name // "") == "")
+		| .name] | join(", ")' 2>/dev/null || true
 }
 
 # fawkes without the variables that would send it to the app's own daemon.
@@ -65,6 +73,8 @@ fi
 # ------------------------------------------------ GitHub
 
 latest=
+ci=
+release=
 if have gh; then
 	latest=$(gh release list --repo "$repo" --limit 1 --exclude-drafts --json tagName,publishedAt \
 		--jq '.[0] | "\(.tagName) \(.publishedAt)"' 2>/dev/null) || latest=
@@ -77,6 +87,11 @@ fi
 field Published "${latest:-unavailable}"
 field "CI main" "${ci:-unavailable}"
 field "Release run" "${release:-unavailable}"
+# Each line ends with the run's URL, whose last part is its id.
+ci_stalled=
+release_stalled=
+case $ci in completed*) ci_stalled=$(stalled "${ci##*/}") ;; esac
+case $release in completed*) release_stalled=$(stalled "${release##*/}") ;; esac
 latest_tag=${latest%% *}
 
 # ------------------------------------------------ binary and daemons
@@ -115,11 +130,17 @@ next() {
 	step=$((step + 1))
 	echo "  $step. $1"
 }
+if [ -n "$ci_stalled" ]; then
+	next "gh run rerun ${ci##*/} --repo $repo --failed   # never got a runner: $ci_stalled; agents run this without asking"
+fi
 if [ "$behind" -gt 0 ]; then next "git pull --ff-only   # main is behind origin/main"; fi
 if [ "$ahead" -gt 0 ]; then next "git push origin main"; fi
+if [ -n "$release_stalled" ]; then
+	next "gh run rerun ${release##*/} --repo $repo --failed   # never got a runner: $release_stalled; agents run this without asking"
+fi
 if [ "$tag_origin" = no ]; then
 	next "just release   # tags $tag and publishes it; refuses unless main is origin/main"
-elif [ -n "$latest_tag" ] && [ "$latest_tag" != "$tag" ]; then
+elif [ -z "$release_stalled" ] && [ -n "$latest_tag" ] && [ "$latest_tag" != "$tag" ]; then
 	next "wait for the Release run of $tag (gh run view <id> --repo $repo --json status,conclusion)"
 fi
 if [ -n "$latest_tag" ] && [ "$latest_tag" != "v$installed" ]; then

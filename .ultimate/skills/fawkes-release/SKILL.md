@@ -23,13 +23,20 @@ in `~/.fawkes`. It prints:
 - **Published, CI main, Release run:** the newest GitHub release, the last CI run on main and the last Release run,
   each with its status, conclusion and URL.
 - **Binary and Daemons:** `fawkes --version`, and each daemon's version with any pending switch or step in progress.
-- **Next:** the commands left, in order, for the user.
+- **Next:** the commands left, in order, for the user, with one exception: a `gh run rerun <id> --repo
+  shashito/fawkes --failed` step for a CI or Release run whose jobs never got a runner (below).
 
 ## Who acts
 
 The skill only reads. Pushing, tagging and releasing belong to the user: give them the **Next** commands and stop.
 Run one yourself only when the user handed it over in this conversation ("you can release", "push it"), and only
 what they handed over.
+
+The exception is a job that never got a runner. GitHub cancels a job that waited about 15 minutes for one, and it
+completes with an empty `runner_name`; this first hit the macOS job of CI for 0.1.7 (run 44327291064). Ashley gave a
+standing yes to rerun those: when **Next** prints `gh run rerun <id> --repo shashito/fawkes --failed` with "never
+got a runner", run it without asking, say so in your answer, and poll the run as below. A job that ran and failed is
+not one of them: report it with its `--log-failed` output and leave the rerun to the user.
 
 Once the user says to release in words ("release v0.1.6", "you can release"), that is the confirmation: run
 `just release yes` in `~/Code/fawkes`, which skips only the recipe's question and keeps every refusal. Never tag or
@@ -72,6 +79,6 @@ the **Release run** line in short interruptible checks, each one bash call with 
 sleep 30; gh run view <id> --repo shashito/fawkes --json status,conclusion --jq '"\(.status) \(.conclusion)"'
 ```
 
-Stop when it is `completed`. On `failure`, read `gh run view <id> --repo shashito/fawkes --log-failed`; a macOS
-runner that could not be acquired only needs the failed job rerun, which is the user's call. Then run the script
-again for the next step.
+Stop when it is `completed`, then run the script again for the next step. On `failure`, it names a job that never
+got a runner with the rerun to run (see Who acts); for any other failure, read `gh run view <id> --repo
+shashito/fawkes --log-failed` and report it.
