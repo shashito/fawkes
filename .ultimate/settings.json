@@ -1,6 +1,6 @@
 {
   "extensions": { "disable": ["sentry"] },
-  "ultimateCheck": "~/Code/ultimate",
+  "ultimateCheck": "live",
   "isolates": {
     "worktree": {
       "setup": [
