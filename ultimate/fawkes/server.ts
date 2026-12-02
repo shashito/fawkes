@@ -167,9 +167,6 @@ function hold(host: ExtensionHost) {
     harness.hold()
     s.holding = true
     deferRelease(harness, () => shared(host).holding)
-    // Read by health.ts: a test run passes its health check only once this facet held the scheduler. Fawkes removes the
-    // test home before every test, so the marker never outlives the run that wrote it.
-    if (fawkes.kind === 'test') writeFileSync(join(host.home, HELD_MARKER), new Date().toISOString())
   } catch (error) {
     if (fawkes.kind !== 'test') throw error
     console.error(`fawkes: cannot hold the scheduler in a test run, exiting: ${String(error)}`)
@@ -873,6 +870,8 @@ export default function fawkesExtension(host: ExtensionHost) {
   if (fawkes.kind === 'inert') return defineExtension({ name: 'fawkes' })
   const daemon = fawkes
   const s = shared(host)
+  // Set as the very last step of this function. A test run writes its marker only once it is set (below).
+  let loaded = false
   host.want(PauseApi)
   // The after-upgrade tasks and autofix run in the live generation alone, and only once it is permanent (`runTasks`).
   const follow = () => daemon.kind === 'live' && followUp(host, daemon.socket, daemon.generation)
@@ -892,6 +891,11 @@ export default function fawkesExtension(host: ExtensionHost) {
     // Every facet has loaded (or failed) by the time the host runs its openers.
     if (daemon.kind === 'test') endBrokenTest(host)
     if (daemon.kind === 'test' || s.confirming?.state !== 'confirmed') hold(host)
+    // Read by health.ts: a test run passes its health check only once this facet held the scheduler and its whole setup
+    // ran. An extension that throws late in its setup (as a call to a removed `host.onRelease` did) has registered
+    // some of its openers by then, and a host may still run them: without `loaded` that test run would pass and fail
+    // only once live. Fawkes removes the test home before every test, so the marker never outlives the run that wrote it.
+    if (daemon.kind === 'test' && loaded) writeFileSync(join(host.home, HELD_MARKER), new Date().toISOString())
     if (!s.stop) {
       s.stop = subscribe(daemon.socket, {
         connected: (connected, error) => {
@@ -921,56 +925,54 @@ export default function fawkesExtension(host: ExtensionHost) {
     if (daemon.kind === 'live' && !s.confirmRun)
       s.confirmRun = confirmWhenReady(host, daemon.socket, daemon.generation).finally(() => (s.confirmRun = undefined))
   })
-  if (daemon.kind === 'live') {
-    // Once a minute (`FETCH_FLOOR`): the comparison is local, and the clone is fetched only when it is due.
-    const quiet = () => {
-      follow()
-      if (s.checking) return
-      s.checking = true
-      void check(host, 'due')
-        .catch(() => undefined)
-        .finally(() => (s.checking = false))
-    }
-    // A listed extension that fails to load is repaired at once, not at the next tick. The callback runs before the
-    // host records the error, which the run reads after its first await.
-    host.onLoadError(() => follow())
-    // Hourly, so a reinstall shows within the hour and a check missed while offline or asleep runs soon after; GitHub
-    // itself is asked once a day.
-    const release = () => void (releaseCheck && checkRelease(host))
-    // The ticks run tasks that commit, so they run only while the host is open: a shutdown releases, closes the
-    // Harness and only then closes the extensions, and a failed core swap releases and opens again in this process.
-    // Ultimate 8cbec42f (after a4bf59ee, which removed onRelease) ends an open by disposing the stack onOpen gets;
-    // older ones call onOpen without it and end the open with onRelease. Drop the onRelease call once every kept
-    // generation of every host contains 8cbec42f.
-    let stopTimers: (() => void) | undefined
-    host.onOpen(async (opened?: AsyncDisposableStack) => {
-      opened?.defer(async () => stopTimers?.())
-      if (stopTimers) return
-      const first = setTimeout(quiet, 30_000)
-      const timer = setInterval(quiet, 60_000)
-      // The host offers extensions no change notification for its system info (a Tailscale URL appears after startup).
-      const reported = setInterval(() => void reports?.tick(), INTERVAL)
-      const firstRelease = setTimeout(release, 30_000)
-      const releases = setInterval(release, 3_600_000)
-      stopTimers = () => {
-        clearTimeout(first)
-        clearInterval(timer)
-        clearInterval(reported)
-        clearTimeout(firstRelease)
-        clearInterval(releases)
-        stopTimers = undefined
-      }
-    })
-    if ('onRelease' in host)
-      (host.onRelease as (callback: () => Promise<void>) => void)(async () => stopTimers?.())
-    host.onClose(async () => stopTimers?.())
+  // Once a minute (`FETCH_FLOOR`): the comparison is local, and the clone is fetched only when it is due.
+  const quiet = () => {
+    follow()
+    if (s.checking) return
+    s.checking = true
+    void check(host, 'due')
+      .catch(() => undefined)
+      .finally(() => (s.checking = false))
   }
+  // A listed extension that fails to load is repaired at once, not at the next tick. The callback runs before the
+  // host records the error, which the run reads after its first await.
+  host.onLoadError(() => follow())
+  // Hourly, so a reinstall shows within the hour and a check missed while offline or asleep runs soon after; GitHub
+  // itself is asked once a day.
+  const release = () => void (releaseCheck && checkRelease(host))
+  // The ticks run tasks that commit, so they run only while the host is open: a shutdown releases, closes the
+  // Harness and only then closes the extensions, and a failed core swap releases and opens again in this process.
+  // Ultimate 8cbec42f (after a4bf59ee, which removed onRelease) ends an open by disposing the stack onOpen gets;
+  // older ones call onOpen without it and end the open with onRelease. Drop the onRelease call once every kept
+  // generation of every host contains 8cbec42f.
+  // Both roles register everything below, so a registration that fails in the live role fails the test run first; only
+  // the timers are live-only, since a test run never fetches the clone or asks GitHub.
+  let stopTimers: (() => void) | undefined
+  host.onOpen(async (opened?: AsyncDisposableStack) => {
+    opened?.defer(async () => stopTimers?.())
+    if (daemon.kind !== 'live' || stopTimers) return
+    const first = setTimeout(quiet, 30_000)
+    const timer = setInterval(quiet, 60_000)
+    // The host offers extensions no change notification for its system info (a Tailscale URL appears after startup).
+    const reported = setInterval(() => void reports?.tick(), INTERVAL)
+    const firstRelease = setTimeout(release, 30_000)
+    const releases = setInterval(release, 3_600_000)
+    stopTimers = () => {
+      clearTimeout(first)
+      clearInterval(timer)
+      clearInterval(reported)
+      clearTimeout(firstRelease)
+      clearInterval(releases)
+      stopTimers = undefined
+    }
+  })
+  if ('onRelease' in host) (host.onRelease as (callback: () => Promise<void>) => void)(async () => stopTimers?.())
+  host.onClose(async () => stopTimers?.())
   host.onClose(async () => {
     s.stop?.()
     s.stop = undefined
   })
-  if (daemon.kind === 'test') return defineExtension({ name: 'fawkes' })
-  return defineExtension({
+  const extension = defineExtension({
     name: 'fawkes',
     sections: [
       section(
@@ -1011,4 +1013,9 @@ export default function fawkesExtension(host: ExtensionHost) {
       }),
     ],
   })
+  // The last step: the marker means this whole setup ran, so a registration that throws late fails the test run's
+  // health check and not the live switch. Ultimate 99960bb3 also drops the openers of a facet whose load failed; this
+  // keeps the marker honest on a host that does not.
+  loaded = true
+  return extension
 }

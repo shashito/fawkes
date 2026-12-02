@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * The manifest's `health.command`: healthy once the page on `ULTIMATE_PORT` answers below 400 and, in a test run, the
- * fawkes extension has held the scheduler (it writes `fawkes-held` into the home). A test run whose hold failed, or
- * whose extension never loaded, never passes, so a generation that breaks the hold never goes live.
+ * fawkes extension has held the scheduler and finished its setup (it writes `fawkes-held` into the home once both
+ * happened). A test run whose hold failed, whose extension never loaded or threw while it registered, never passes, so a
+ * generation that breaks the hold or the extension never goes live.
  *
  * Usage: `node <this file>`, with the manifest's `[env]` (`ULTIMATE_HOME`, `ULTIMATE_PORT`) and Fawkes's `FAWKES_PHASE`.
  */
