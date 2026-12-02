@@ -8,16 +8,14 @@ One daemon per app; every other command is a thin client of its Unix socket. Rea
 
 Run these yourself before saying a change is done, not at commit time:
 
-```sh
-cargo fmt
-cargo clippy --all-targets -- -D warnings
-cargo test
-```
+1. `cargo fmt`, in bash, in its own tool round.
+2. Then the `test` tool, only after fmt returned: never both in one batch of parallel calls, where fmt rewrites the
+   files the checks are building. It runs the lander's checks (`lander.checks` in `.ultimate/settings.json`:
+   `cargo clippy --all-targets -- -D warnings` for macOS and for Linux, `cargo test`, and the rest below) as a
+   durable background run, reports failures first and reuses a pass on unchanged files. Narrow it while iterating
+   (`only: 'clippy'`, or `filter: 'watch::'` for the tests matching a name), then run it whole.
 
-Run `cargo fmt` in its own tool round, and clippy and the tests only after it returned: never all three in one
-batch of parallel calls, where fmt rewrites the files the others are building.
-
-All three are clean on `main`. Treat any warning or failure as yours: don't assume it was already there.
+All of them are clean on `main`. Treat any warning or failure as yours: don't assume it was already there.
 `scripts/check` runs these, clippy again for Linux (`--target x86_64-unknown-linux-gnu`, right after the macOS
 clippy: it catches lints in code behind a cfg for one OS; rustup installs the target from `rust-toolchain.toml`),
 `cargo deny check` and `scripts/lint` (shellcheck on every shell script, actionlint on the workflows; skipped
@@ -25,9 +23,10 @@ without the tools) in the lander's order, keeps cargo's exit code and prints onl
 `scripts/check --only <test>` runs fmt, both clippies and one test. When `ultimate/` differs from `main`, both
 also run `ultimate/check` (the Ultimate extension's tests and type checks; `scripts/check` skips it without an
 Ultimate, as in CI). It checks against `$ULTIMATE`, else `ultimateCheck` in `.ultimate/settings.json`: a
-path (`~/Code/ultimate`), or `live` for the generation the hosts run; `ultimate/check --which` prints the choice.
+path (`~/Code/ultimate`), or `live` for the generation the hosts run, which this repository sets;
+`ultimate/check --which` prints the choice.
 
-- Run the narrowest test first (`cargo test --test core <name>`, `cargo test watch::`), then the whole suite.
+- Run the narrowest test first (`test` with `filter: '<name>'`, `filter: 'watch::'`), then the whole suite.
 - Use debug builds. Don't build with `--release` unless asked.
 
 ## Tests
