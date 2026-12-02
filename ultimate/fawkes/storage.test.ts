@@ -1,7 +1,8 @@
 /**
  * The storage hooks against real WAL databases in a temp home: a snapshot holds rows that are still only in the
  * `-wal`, a restore is whole or refused and can run again, modes survive, and a copy of a database being written is
- * consistent. The script runs as a child process, as Fawkes runs it, so the exit code is what is checked.
+ * consistent, and a snapshot holds every file Ultimate's `lib/chapters.ts` (in `$ULTIMATE`) says it stores. The
+ * script runs as a child process, as Fawkes runs it, so the exit code is what is checked.
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -16,10 +17,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join, relative } from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 
 const script = join(import.meta.dirname, 'storage.ts')
 
@@ -345,6 +347,36 @@ test('an index that does not name every fixed file is refused, so it cannot dele
     assert.notEqual(refused.status, 0)
     assert.match(refused.stderr, /corrupt snapshot index.*does not name chapters\.json, pending-chapter\.json/)
     assert.equal(count(chapter), 3)
+  })
+})
+
+// ------------------------------------------------ Ultimate's layout
+
+/** The Ultimate whose storage the hooks must cover: `$ULTIMATE`, as `ultimate/check` sets it. */
+const clone = process.env.ULTIMATE ?? join(homedir(), 'Code/ultimate')
+
+test("a snapshot holds every file Ultimate's own layout stores, so a new database there fails this test", async () => {
+  // Ultimate's paths, not a copy of them: each chapter's files (every one `chapterFiles` names but its folder) and
+  // the two chapter files of the home.
+  const chapters = await import(pathToFileURL(join(clone, 'lib/chapters.ts')).href)
+  await world(({ home, snap }) => {
+    const stored: string[] = [join(home, chapters.CHAPTERS_FILE), join(home, chapters.PENDING_CHAPTER)]
+    for (const name of [chapters.FIRST_CHAPTER, 'a-later-chapter']) {
+      const { dir: _dir, ...files } = chapters.chapterFiles(home, chapters.chapterName(name))
+      stored.push(...(Object.values(files) as string[]))
+    }
+    for (const file of stored) {
+      mkdirSync(dirname(file), { recursive: true })
+      if (file.endsWith('.sqlite')) walDatabase(file, 1).close()
+      else writeFileSync(file, '{}')
+    }
+    const snapshotted = hook('snapshot', home, snap)
+    assert.equal(snapshotted.status, 0, snapshotted.stderr)
+    const index: { files: { name: string; present: boolean }[] } = JSON.parse(
+      readFileSync(join(snap, 'index.json'), 'utf8'),
+    )
+    const held = index.files.filter((entry) => entry.present).map((entry) => entry.name)
+    assert.deepEqual(held.sort(), stored.map((file) => relative(home, file)).sort())
   })
 })
 
