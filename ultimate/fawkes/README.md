@@ -138,6 +138,12 @@ checks never pass, the deadline runs out and Fawkes rolls back code and storage 
 
 In a test run the hold fails closed: a hold that throws ends the process, and `health.ts` passes only once the
 facet wrote `fawkes-held` into the test home, so a generation that breaks this extension or the hold never goes live.
+A test run registers everything the live role registers (its openers, `onLoadError`, `onClose`, and `onRelease` where
+the host has it) and returns the same section, hook and tool. What acts stays live-only: the timers (clone fetch,
+release check, report), the reports to the daemon, the self-confirm, the after-upgrade tasks and autofix, and the
+actions and tool calls that move the app. The marker is written at each open, and only when the default export ran to
+its last line: a registration that throws late, as a call to the removed `host.onRelease` did, leaves no marker and fails
+the test run's health check, not the live switch. `server.test.ts` checks both.
 A test run whose built-in facets failed to load ends too, before it holds, with their names in `app.log`: live, it
 could never confirm itself, and its switch would cost a missed deadline and a storage restore.
 

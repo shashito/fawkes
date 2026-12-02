@@ -5,7 +5,10 @@
  */
 import { realpathSync } from 'node:fs'
 
-/** The file a test run's facet writes once it holds the scheduler; the manifest's health check waits for it. */
+/**
+ * The file a test run's facet writes once it holds the scheduler and its setup finished; the manifest's health check
+ * waits for it.
+ */
 export const HELD_MARKER = 'fawkes-held'
 
 export type Role =
