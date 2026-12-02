@@ -136,6 +136,9 @@ licence `deny.toml` does not allow fails it, so ask before adding that licence.
 - Prefer `#[expect(...)]` with a reason over `#[allow(...)]`, and delete dead code instead of silencing the lint.
 - Imports go at the top of the file in the existing order: `crate::` first, then external crates, then `std`.
 - Use full-word names, and keep a struct next to its `impl`.
+- Renames drop the old name outright: a command, flag, manifest key or `state.json` field keeps no alias, tombstone
+  or migration (this waives R31 of the `cli-designer` skill). A change to what a running daemon reads says how
+  `fawkes reexec --all` moves the daemons onto it.
 
 ## Commits
 
