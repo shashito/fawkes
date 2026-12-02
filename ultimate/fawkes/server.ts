@@ -999,7 +999,7 @@ export default function fawkesExtension(host: ExtensionHost) {
         async execute(args) {
           if (args.action === 'upgrade') {
             const ref = validRef(args.ref)
-            upgrade(host, daemon.socket, ref)
+            upgrade(host, liveSocket(), ref)
             return text(`Upgrading to ${ref}; follow it with status.\n${describe(state(host))}`)
           }
           if (args.action === 'fleet') {
@@ -1013,8 +1013,8 @@ export default function fawkesExtension(host: ExtensionHost) {
       }),
     ],
   })
-  // The last step: the marker means this whole setup ran, so a registration that throws late fails the test run's
-  // health check and not the live switch. Ultimate 99960bb3 also drops the openers of a facet whose load failed; this
+  // The last step: the marker means this whole default export ran, so a registration that throws late fails the test
+  // run's health check and not the live switch. Ultimate 99960bb3 also drops the openers of a facet whose load failed; this
   // keeps the marker honest on a host that does not.
   loaded = true
   return extension

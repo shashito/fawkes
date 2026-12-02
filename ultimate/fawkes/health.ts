@@ -20,7 +20,7 @@ if (phase === 'test') {
   try {
     statSync(join(home, HELD_MARKER))
   } catch {
-    console.error('The fawkes extension has not held the scheduler yet')
+    console.error('The fawkes extension has not held the scheduler or finished its setup yet')
     process.exit(1)
   }
 }

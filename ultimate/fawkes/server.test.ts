@@ -129,8 +129,13 @@ async function scenario<T>(
 }
 
 test('a test run registers what the live role registers', async () => {
-  const live = await scenario('live', {}, ({ calls }) => calls)
-  const tested = await scenario('test', {}, ({ calls }) => calls)
+  // Both load: a live-only call after the last registration would throw in the live role alone.
+  const registered = ({ calls, loadError }: { calls: Registration[]; loadError?: unknown }) => {
+    assert.equal(loadError, undefined)
+    return calls
+  }
+  const live = await scenario('live', {}, registered)
+  const tested = await scenario('test', {}, registered)
   assert.ok(live.length > 2, `the live role registers ${live.join(', ')}`)
   assert.deepEqual(tested, live)
 })
