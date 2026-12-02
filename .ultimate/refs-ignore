@@ -1,0 +1,3 @@
+# Paths the stale-reference check (Ultimate's scripts/refs.ts) should not look up in this repository.
+# `ultimate/…` is the import prefix extensions use for Ultimate's own code, resolved per generation.
+ultimate/…
