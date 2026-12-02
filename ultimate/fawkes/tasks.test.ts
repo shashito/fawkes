@@ -92,6 +92,12 @@ test('of five hosts claiming one key at once exactly one wins, and a stale lock 
   assert.equal(won.filter(Boolean).length, 1)
   assert.equal(await claim(key), false, 'a claim stays')
 
+  // A write that fails (a full disk) leaves no empty claim that would hold the task for good.
+  const failed = join(dir, 'disk-short')
+  await assert.rejects(claim(failed, 42 as unknown as string))
+  assert.equal(existsSync(failed), false)
+  assert.equal(await claim(failed), true)
+
   const held = join(dir, 'review.lock')
   const locks = await Promise.all(Array.from({ length: 5 }, () => lock(held)))
   assert.equal(locks.filter(Boolean).length, 1)

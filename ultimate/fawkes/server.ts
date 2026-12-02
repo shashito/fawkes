@@ -617,52 +617,56 @@ async function investigate(run: TaskRun, failure: Failure, instructions: string 
  * message is a quiet line; an episode that starts below it, or runs below it later, asks once for an investigation, under
  * a second claim, `disk-short`, which the claimer removes with `disk-low` at the end. Each claim comes before the
  * delivery, since a full disk may take the write after it, and goes again when the delivery fails, so the next tick
- * retries.
+ * retries. The whole step runs under `disk.lock`, so one host's claim, removal of a stale `disk-short` or failed
+ * delivery never interleaves with another's escalation.
  */
 async function diskLow(run: TaskRun) {
   const { disk } = run.status
+  if (!disk) return
   const file = join(run.folder, DISK_LOW)
   const shortFile = join(run.folder, DISK_SHORT)
   const me = run.facts.manifest
-  const claimer = await readFile(file, 'utf8').then(
-    (text) => text.trim(),
-    () => undefined,
-  )
-  const shortTold = await access(shortFile).then(
-    () => true,
-    () => false,
-  )
-  const step = diskStep(disk, claimer, shortTold, me)
-  if (step === 'clear') {
-    await rm(shortFile, { force: true })
-    return rm(file, { force: true })
-  }
-  if (step === 'idle' || !disk) return
-  const at = new Date().toISOString()
-  const taken: string[] = []
-  const urgent = diskShort(disk)
-  try {
-    if (step === 'claim') {
-      if (!(await claim(file, `${me}\n`))) return
-      taken.push(file)
-      // A `disk-short` left by an episode whose end was cut short is not this episode's.
+  await withLock(join(run.folder, 'disk.lock'), async () => {
+    const claimer = await readFile(file, 'utf8').then(
+      (text) => text.trim(),
+      () => undefined,
+    )
+    const shortTold = await access(shortFile).then(
+      () => true,
+      () => false,
+    )
+    const step = diskStep(disk, claimer, shortTold, me)
+    if (step === 'clear') {
       await rm(shortFile, { force: true })
+      return rm(file, { force: true })
     }
-    if (urgent) {
-      if (!(await claim(shortFile, `${me}\n`))) return
-      taken.push(shortFile)
+    if (step === 'idle') return
+    const at = new Date().toISOString()
+    const taken: string[] = []
+    const urgent = diskShort(disk)
+    try {
+      if (step === 'claim') {
+        if (!(await claim(file, `${me}\n`))) return
+        taken.push(file)
+        // A `disk-short` left by an episode whose end was cut short is not this episode's.
+        await rm(shortFile, { force: true })
+      }
+      if (urgent) {
+        if (!(await claim(shortFile, `${me}\n`))) return
+        taken.push(shortFile)
+      }
+      const stateDir = run.status.state_dir ?? 'its state directory'
+      await deliver(run, run.coordinator, diskLowText({ ...run.facts, disk, stateDir }), `fawkes-disk-low-${at}`)
+    } catch (error) {
+      await Promise.all(taken.map((path) => rm(path, { force: true })))
+      throw error
     }
-    const stateDir = run.status.state_dir ?? 'its state directory'
-    await deliver(run, run.coordinator, diskLowText({ ...run.facts, disk, stateDir }), `fawkes-disk-low-${at}`)
-  } catch (error) {
-    await Promise.all(taken.map((path) => rm(path, { force: true })))
-    throw error
-  }
-  run.host.notice(
-    urgent
-      ? `Fawkes: asked ${run.coordinator}'s @ultimate to find what takes the disk space`
-      : `Fawkes: told ${run.coordinator}'s @ultimate the disk is getting low (no action needed)`,
-  )
+    run.host.notice(
+      urgent
+        ? `Fawkes: asked ${run.coordinator}'s @ultimate to find what takes the disk space`
+        : `Fawkes: told ${run.coordinator}'s @ultimate the disk is getting low (no action needed)`,
+    )
+  })
 }
 
 /**

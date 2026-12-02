@@ -57,7 +57,6 @@ test('a current generation is quiet and names itself, and a newer Fawkes beside 
 })
 
 test('a pending confirm, a lost daemon and a step under way say so in their colours', () => {
-
   const deadline = new Date(100_000).toISOString()
   const confirming = state({
     generation: 'g7',
@@ -115,7 +114,6 @@ test('the popover offers only what the daemon accepts', () => {
   assert.equal(behind.canConfirm, false)
   assert.deepEqual(behind.freshness, { verb: 'fetched', at: 4 })
   assert.equal(behind.header, 'fawkes · running g6 · daemon 0.1.9')
-
 })
 
 // ------------------------------------------------ the disk beside new commits
