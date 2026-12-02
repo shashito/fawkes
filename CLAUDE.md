@@ -42,11 +42,9 @@ path (`~/Code/ultimate`), or `live` for the generation the hosts run, which this
 - Tests never build the binary's command themselves (`Command::new` of it): use `common::fawkes()`, `Harness::cli`
   or `Harness::fk`. They drop the `FAWKES_*` variables a suite inherits when it runs inside an app Fawkes supervises,
   which would otherwise send the test's requests to that app's live daemon.
-- Unit tests live next to the code in `#[cfg(test)] mod tests` (`state.rs`, `manifest.rs`,
-  `process.rs`, `protocol.rs`, `main.rs`, `render.rs`, `discovery.rs`, `daemon/mod.rs`, `daemon/supervisor.rs`,
-  `daemon/transactions.rs`, `watch.rs`); a scratch directory comes from `tempfile::tempdir()`. The restart policy is
-  the pure `after_exit` in `daemon/supervisor.rs`: test a change to it there, in milliseconds, and keep the
-  integration tests as end-to-end smoke tests.
+- Unit tests live next to the code, in the module's `#[cfg(test)] mod tests`; a scratch directory comes from
+  `tempfile::tempdir()`. The restart policy is the pure `after_exit` in `daemon/supervisor.rs`: test a change to it
+  there, in milliseconds, and keep the integration tests as end-to-end smoke tests.
 - To fix a bug, first write a test that reproduces it.
 - Never point a test or a manual run at a live app or a real `~/.fawkes`. Use a temp directory and a manifest in it.
 
@@ -70,8 +68,6 @@ Several branches, workers and test suites share one Mac with little free disk.
   filter's exit code hides a failure.
 - **Never touch the live Ultimate** (`~/Code/ultimate`, `~/.ultimate`) or link into `~/.ultimate/extensions`. Check
   the Ultimate extension against a sandboxed fresh clone under `/tmp`, started under `env -i`.
-- **Nobody runs Fawkes yet.** Remove old names, migrations and upgrade notes outright; don't keep aliases or
-  tombstones (this waives R31 of the `cli-designer` skill until Fawkes has users).
 
 ## DESIGN.md is the contract
 
@@ -87,9 +83,9 @@ not built yet. Don't start one unless asked.
   daemon code paths, return `protocol::Error` with `?` and don't add `unwrap`/`expect`. They are fine in tests.
 - **A generation rolls back at most once.** Never add a path that rolls back a rolled-back generation.
 - **Locking** (see the header of `daemon/mod.rs`): never hold `inner` across a slow step (install, health check,
-  process stop). The lock order is `inner` → `manifest` → `log` → `hub` and `echo` (`step_pgids` and `downs` are
-  only ever taken alone, and `wake` last, with nothing taken while it is held), and no thread waits on another while
-  holding one. Nothing that may hold a lock writes stderr: event lines go to it through `Echo`'s thread.
+  process stop). The lock order is `inner` → `manifest` → `log` → `hub` and `echo` (`step_pgids`, `downs` and
+  `reexec` are only ever taken alone, and `wake` last, with nothing taken while it is held), and no thread waits on
+  another while holding one. Nothing that may hold a lock writes stderr: event lines go to it through `Echo`'s thread.
 - **Processes:** the app runs in its own process group, and stopping or crash handling signals the whole group
   (`process::kill_group`, rustix's `kill_process_group`), never just the child pid. Every child that must end by
   itself (install, hooks, git, cp, health commands) goes through `process::run_bounded`.
