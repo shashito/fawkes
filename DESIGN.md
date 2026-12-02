@@ -569,10 +569,10 @@ databases of every chapter (the home's `state.sqlite` and `trace.sqlite`, and `c
 `chapters.json` and `pending-chapter.json`. Fawkes restores storage on a rollback, but not what the app did outside it, so the
 extension holds Ultimate's task scheduler in a test run and in a new live generation until that generation has
 confirmed itself: no agent work runs on code that may still roll back. Its `health.command` passes a test run only
-once that hold is in place. Its `project` is the project the host serves, so `fawkes up` run there finds the
-manifest, and `adopt` makes the Ultimate that already runs its first generation. A generation is mostly
-`node_modules`, hundreds of MB, so it keeps 2: the current generation and one to switch back to. An automatic
-rollback never needs a pruned one, since `prune` keeps the rollback target.
+once that hold is in place and the extension finished the setup it does live. Its `project` is the project the host
+serves, so `fawkes up` run there finds the manifest, and `adopt` makes the Ultimate that already runs its first
+generation. A generation is mostly `node_modules`, hundreds of MB, so it keeps 2: the current generation and one to
+switch back to. An automatic rollback never needs a pruned one, since `prune` keeps the rollback target.
 
 ```toml
 name = "ultimate"
