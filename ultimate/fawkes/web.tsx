@@ -34,7 +34,7 @@ import {
   refreshEvery,
   setupLabel,
 } from './view.ts'
-import type { Icon, Label, Supervised, Tone } from './view.ts'
+import type { Icon, Label, Part, Supervised, Tone } from './view.ts'
 
 /** No arguments → what the status line shows. */
 const StateAction = actionRef<null, FawkesState>('fawkes', 'state')
@@ -71,14 +71,28 @@ const icons: Record<Icon, typeof CheckIcon> = {
   wrench: WrenchIcon,
 }
 
-/** An item's icon and words, the part in `wide` hidden on a narrow screen. */
-function ItemLabel({ label }: { label: Label }) {
-  const Glyph = icons[label.icon]
+/** An icon and words, the part in `wide` hidden on a narrow screen. */
+function ItemPart({ part }: { part: Part }) {
+  const Glyph = icons[part.icon]
   return (
     <>
-      <Glyph className={cn('size-3', label.icon === 'loader' && 'animate-spin')} />
-      {label.text}
-      {label.wide && <span className="max-md:hidden">{label.wide}</span>}
+      <Glyph className={cn('size-3', part.icon === 'loader' && 'animate-spin')} />
+      {part.text}
+      {part.wide && <span className="max-md:hidden">{part.wide}</span>}
+    </>
+  )
+}
+
+/** An item's words, and the part beside them in its own colour. */
+function ItemLabel({ label }: { label: Label }) {
+  return (
+    <>
+      <ItemPart part={label} />
+      {label.aside && (
+        <span className={cn('ml-1 flex items-center gap-1.5', toneText[label.aside.tone])}>
+          <ItemPart part={label.aside} />
+        </span>
+      )}
     </>
   )
 }
@@ -238,6 +252,7 @@ function Popup({ state, act, busy }: { state: Supervised; act: (name: string) =>
                 <span className="text-success">Up to date</span> with {behind.ref}
               </>
             )}
+            {view.noUpgrade && <Warning className="mt-1 text-warning" text={view.noUpgrade} />}
             {view.retry && <div className="text-warning">{view.retry}</div>}
             {behind.error && <div className="text-error">Last check failed: {behind.error}</div>}
           </div>

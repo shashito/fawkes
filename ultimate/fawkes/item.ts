@@ -33,7 +33,9 @@ export function itemOf(state: Supervised) {
     Date.now() - Date.parse(last.target.rolled_back_at ?? '') < 3_600_000
   )
     return 'rolled_back'
-  if (lowDisk(status)) return 'disk_low'
+  // New commits come before a low disk, which their label shows beside them (`itemLabel` in `view.ts`): the disk is
+  // low for long stretches, and must not hide that an upgrade is waiting.
   if (state.behind?.count) return 'behind'
+  if (lowDisk(status)) return 'disk_low'
   return 'current'
 }

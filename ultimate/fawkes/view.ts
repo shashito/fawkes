@@ -6,7 +6,7 @@
 import { causeText, diskText, gigabytes, lastSwitched, lowDisk, outcomeText, rollbackEvent, storageText } from './facts.ts'
 import { itemOf, lastOutcome, running } from './item.ts'
 import { releaseNote } from './release.ts'
-import { allows, awaitingConfirm, outdated, restoreFailed, rollbackNote, upgradeRefusal } from './step.ts'
+import { allows, awaitingConfirm, diskRefusal, outdated, restoreFailed, rollbackNote, upgradeRefusal } from './step.ts'
 import type { FawkesEvent, FawkesState, Generation } from './types.ts'
 
 export type Supervised = Extract<FawkesState, { supervised: true }>
@@ -18,8 +18,11 @@ export type Tone = 'muted' | 'foreground' | 'brand' | 'success' | 'warning' | 'e
 /** The icon beside a label, which each facet maps to its icon library. */
 export type Icon = 'check' | 'alert' | 'timer' | 'loader' | 'down' | 'wrench'
 
-/** An item's icon and words; `wide` is the part a narrow screen hides. */
-export type Label = { icon: Icon; text: string; wide?: string }
+/** An icon and words; `wide` is the part a narrow screen hides. */
+export type Part = { icon: Icon; text: string; wide?: string }
+
+/** What an item says, and beside it a second part in its own colour: a low disk beside new commits. */
+export type Label = Part & { aside?: Part & { tone: Tone } }
 
 /** The time left until `deadline`, as `mm:ss`. */
 export const countdown = (deadline: string, now: number) => {
@@ -68,8 +71,23 @@ export function itemLabel(state: Supervised, item: Item, now: number): Label {
       return { icon: 'alert', text: `${lastSwitched(state.generations)!.id} rolled back` }
     case 'disk_low':
       return { icon: 'alert', text: 'disk low', wide: ` · ${gigabytes(status!.disk!.free)} free` }
-    case 'behind':
-      return { icon: 'down', text: `${state.behind!.count} new`, wide: ' · upgrade' }
+    case 'behind': {
+      // New commits keep the item, and a low disk goes beside them: in its warning band an upgrade still runs, under
+      // min_free the daemon refuses it, and the item no longer offers one.
+      const disk = lowDisk(status)
+      const refused = !!diskRefusal(status)
+      return {
+        icon: 'down',
+        text: `${state.behind!.count} new`,
+        wide: refused ? undefined : ' · upgrade',
+        aside: disk && {
+          icon: 'alert',
+          text: 'disk low',
+          wide: refused ? ' · upgrades refused' : ` · ${gigabytes(disk.free)} free`,
+          tone: 'warning',
+        },
+      }
+    }
     case 'current': {
       const release = releaseNote(state.release, status)
       return { icon: 'check', text: state.generation, wide: release && `· fawkes ${release.version}` }
@@ -177,6 +195,7 @@ export function popupOf(state: Supervised) {
   const rollback = rollbackNote(status)
   const old = outdated(status)
   const disk = lowDisk(status)
+  const refused = diskRefusal(status)
   // The ref still points at the commit the latest switch rolled back from (`behind` has short shas, newest first).
   const last = lastOutcome(state)
   const head = behind?.commits[0]?.sha
@@ -191,9 +210,11 @@ export function popupOf(state: Supervised) {
       .join(''),
     disconnected: state.connected ? undefined : `The Fawkes daemon does not answer${state.error ? `: ${state.error}` : ''}. Retrying.`,
     outdated: old ? `${old}.` : undefined,
-    disk:
-      disk &&
-      `Disk low: ${diskText(disk)}. Upgrades are refused below ${gigabytes(disk.min_free)} (the manifest's min_free); free disk space.`,
+    // In the warning band an upgrade still runs; only under min_free does the daemon refuse it.
+    disk: refused
+      ? `Disk low: ${diskText(refused)}, under the manifest's min_free of ${gigabytes(refused.min_free)}. Upgrades are refused until you free disk space.`
+      : disk &&
+        `Disk low: ${diskText(disk)}. Upgrades still run; under ${gigabytes(disk.min_free)} (the manifest's min_free) they are refused.`,
     rollback: rollback ? { text: `${rollback}.`, failed: restoreFailed(status) } : undefined,
     pending: pending && {
       ...pending,
@@ -207,6 +228,9 @@ export function popupOf(state: Supervised) {
     upgrade: upgradeLine(state),
     behind: pending ? undefined : behind,
     retry: retry && `That is the commit ${retry.target.id} rolled back from; an upgrade builds it again.`,
+    // Said under the commits, where the Upgrade button would be.
+    noUpgrade:
+      !pending && behind?.count && refused ? `No upgrade until ${gigabytes(refused.min_free)} is free.` : undefined,
     // Only what the daemon would accept right now (`status.actions`). An older daemon sends no actions: its pending
     // switch keeps both ways out, as the server actions accept them.
     canCheck: !pending,

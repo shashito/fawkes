@@ -167,7 +167,11 @@ the status and the latest events. Everything shown is read from fields (`status.
 `rollback_cause`, the facts of each event), never from the text of a message. The item shows:
 
 - `✓ g7` (muted) while the running generation is current;
-- `↓ 3 new · upgrade` when the upgrade ref (`origin/main`) has commits the generation lacks (Fetching, below);
+- `↓ 3 new · upgrade` when the upgrade ref (`origin/main`) has commits the generation lacks (Fetching, below). A low
+  disk goes beside it in the warning colour, so new commits never hide behind it: `↓ 3 new · upgrade  ⚠ disk low ·
+  11.4 GB free` in the warning band, where an upgrade still runs, and `↓ 3 new  ⚠ disk low · upgrades refused` once
+  the daemon refuses a stage for the disk (free under `min_free`, and `stage` gone from `status.actions`). The popover
+  then drops the Upgrade button and says "No upgrade until 10.0 GB is free." under the commits;
 - the step in progress during an upgrade, or any other client's step (`stage`, `test g8`, `switch g8`, from
   `status.busy`);
 - `⏱ confirming 01:42` while the new generation awaits its confirm, with the reason in the popover when its checks
@@ -175,10 +179,11 @@ the status and the latest events. Everything shown is read from fields (`status.
 - `rolling back g8` while a rollback runs, and `restore failed` in red when its storage restore failed;
 - `g8 rolled back` or `upgrade failed`, in red, for an hour after it happened;
 - `disk low · 9.2 GB free` in the warning colour while `status.disk.low` (the daemon's decision for the volume of the
-  state directory), unless something above shows: those keep priority. An older daemon, or a failed measurement,
-  sends no `disk` and shows nothing. The popover adds a row, "Disk low: 9.2 GB free of 245.0 GB. Upgrades are
-  refused below 10.0 GB (the manifest's min_free); free disk space.", which also explains the missing
-  Upgrade button (`stage` leaves `status.actions` while the disk is under `min_free`);
+  state directory) and the ref brings nothing new, unless something above shows: those keep priority. An older
+  daemon, or a failed measurement, sends no `disk` and shows nothing. `low` starts above `min_free`, so the popover's
+  disk row tells the two apart: in the warning band "Disk low: 11.4 GB free of 245.0 GB. Upgrades still run; under
+  10.0 GB (the manifest's min_free) they are refused.", and once the daemon refuses a stage "Disk low: 9.2 GB free of
+  245.0 GB, under the manifest's min_free of 10.0 GB. Upgrades are refused until you free disk space.";
 - `fawkes too old` when the daemon's status has no `version`: it predates the fields this extension reads. The
   generation still holds the scheduler and confirms itself, but upgrades are off until Fawkes is upgraded;
 - `✓ g7 · fawkes 0.2.0` (muted) when a newer Fawkes is out or installed (Releases, below).
