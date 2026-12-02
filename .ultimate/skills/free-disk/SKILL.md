@@ -1,6 +1,6 @@
 ---
 name: free-disk
-description: Free disk space taken by Fawkes work on this Mac: cargo-clean idle worktrees and lander checkouts and list stale /tmp test folders to remove; report the other big items (Claude VM bundles, Colima, caches) to ask the user about. Use only when the disk runs low (under about 10 GB free, or a build or test fails with ENOSPC), or when asked to free space.
+description: "Free disk space taken by Fawkes work on this Mac: cargo-clean idle worktrees and lander checkouts and list stale /tmp test folders to remove; report the other big items (Claude VM bundles, Colima, caches) to ask the user about. Use only when the disk runs low (under about 10 GB free, or a build or test fails with ENOSPC), or when asked to free space."
 ---
 
 # Free disk

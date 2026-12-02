@@ -39,7 +39,7 @@ scout reads, for each extension of its owner:
 
 - its README;
 - what it uses: `host.*` members, `hook(...)`, `defineTool`, `section`, the events it listens to or emits, the actions it
-  calls or exports (`ultimate.action`, `host.invoke`), the `ultimate/...` modules it imports, and its `api.ts` and
+  calls or exports (`tools.action`, `host.invoke`), the `ultimate/...` modules it imports, and its `api.ts` and
   `refs.ts`;
 - against the changes from step 2.
 
@@ -82,5 +82,5 @@ whether step 5 ran.
 ## 7. After the report
 
 Ask the user which items to build. Once they say which, send each owning project its items as branch prompts with
-`ultimate.tell({ project, text })`: one message per project, each item with its commit, file, proposal and how to verify
+`tools.tell({ project, text })`: one message per project, each item with its commit, file, proposal and how to verify
 it. Your own project's items become branches here.
