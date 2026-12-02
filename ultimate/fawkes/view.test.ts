@@ -56,15 +56,7 @@ test('a current generation is quiet and names itself, and a newer Fawkes beside 
   assert.equal(label(state({ release })).wide, '· fawkes 0.2.0')
 })
 
-test('new commits, a low disk and a pending confirm say so in their colours', () => {
-  const behind = state({ behind: { ref: 'origin/main', count: 3, commits: [], checkedAt: 0 } })
-  assert.deepEqual(label(behind), { icon: 'down', text: '3 new', wide: ' · upgrade' })
-  assert.equal(itemTone(itemOf(behind)), 'brand')
-
-  const disk = state({ status: status({ disk: { free: 9.2e9, total: 245e9, low: true, min_free: 10e9 } }) })
-  assert.deepEqual(label(disk), { icon: 'alert', text: 'disk low', wide: ' · 9.2 GB free' })
-  assert.equal(itemTone(itemOf(disk)), 'warning')
-
+test('a pending confirm, a lost daemon and a step under way say so in their colours', () => {
   const deadline = new Date(100_000).toISOString()
   const confirming = state({
     generation: 'g7',
@@ -122,19 +114,76 @@ test('the popover offers only what the daemon accepts', () => {
   assert.equal(behind.canConfirm, false)
   assert.deepEqual(behind.freshness, { verb: 'fetched', at: 4 })
   assert.equal(behind.header, 'fawkes · running g6 · daemon 0.1.9')
+})
 
-  // Without `stage` (a low disk), no Upgrade, and the popover says why.
-  const disk = popupOf(
-    state({
-      status: status({ actions: [], disk: { free: 9.2e9, total: 245e9, low: true, min_free: 10e9 } }),
-      behind: { ref: 'origin/main', count: 2, commits: [], checkedAt: 0 },
-    }),
-  )
-  assert.equal(disk.canUpgrade, false)
+// ------------------------------------------------ the disk beside new commits
+
+const commits = { ref: 'origin/main', count: 3, commits: [{ sha: 'abcdef0', subject: 'x' }], checkedAt: 0 }
+/** Low, in the warning band above min_free: the daemon still takes a stage. */
+const band = { free: 11.4e9, total: 245e9, low: true, min_free: 10e9 }
+/** Under min_free: the daemon drops stage from its actions. */
+const under = { free: 9.2e9, total: 245e9, low: true, min_free: 10e9 }
+
+test('normal: the current generation, no disk row and nothing to refuse', () => {
+  const current = state({ behind: { ...commits, count: 0, commits: [] } })
+  assert.deepEqual(label(current), { icon: 'check', text: 'g6', wide: undefined })
+  const view = popupOf(current)
+  assert.equal(view.disk, undefined)
+  assert.equal(view.noUpgrade, undefined)
+  assert.equal(view.canUpgrade, false)
+
+  const behind = state({ behind: commits })
+  assert.deepEqual(label(behind), { icon: 'down', text: '3 new', wide: ' · upgrade', aside: undefined })
+  assert.equal(itemTone(itemOf(behind)), 'brand')
+  assert.equal(popupOf(behind).canUpgrade, true)
+})
+
+test('new commits and a disk in its warning band: both shown, and Upgrade offered', () => {
+  const both = state({ status: status({ disk: band }), behind: commits })
+  assert.deepEqual(label(both), {
+    icon: 'down',
+    text: '3 new',
+    wide: ' · upgrade',
+    aside: { icon: 'alert', text: 'disk low', wide: ' · 11.4 GB free', tone: 'warning' },
+  })
+  assert.equal(itemTone(itemOf(both)), 'brand')
+  const view = popupOf(both)
+  assert.equal(view.canUpgrade, true)
+  assert.equal(view.noUpgrade, undefined)
   assert.equal(
-    disk.disk,
-    "Disk low: 9.2 GB free of 245.0 GB. Upgrades are refused below 10.0 GB (the manifest's min_free); free disk space.",
+    view.disk,
+    "Disk low: 11.4 GB free of 245.0 GB. Upgrades still run; under 10.0 GB (the manifest's min_free) they are refused.",
   )
+})
+
+test('new commits and a disk under min_free: Upgrade gone, and the popover says why', () => {
+  const refused = state({ status: status({ disk: under, actions: ['rollback'] }), behind: commits })
+  assert.deepEqual(label(refused), {
+    icon: 'down',
+    text: '3 new',
+    wide: undefined,
+    aside: { icon: 'alert', text: 'disk low', wide: ' · upgrades refused', tone: 'warning' },
+  })
+  const view = popupOf(refused)
+  assert.equal(view.canUpgrade, false)
+  assert.equal(view.noUpgrade, 'No upgrade until 10.0 GB is free.')
+  assert.equal(
+    view.disk,
+    "Disk low: 9.2 GB free of 245.0 GB, under the manifest's min_free of 10.0 GB. Upgrades are refused until you free disk space.",
+  )
+})
+
+test('a low disk with nothing new: the disk alone, in the warning colour', () => {
+  for (const [disk, actions] of [
+    [band, ['stage', 'rollback']],
+    [under, ['rollback']],
+  ] as const) {
+    const low = state({ status: status({ disk, actions: [...actions] }), behind: { ...commits, count: 0, commits: [] } })
+    assert.equal(itemOf(low), 'disk_low')
+    assert.equal(itemTone('disk_low'), 'warning')
+    assert.deepEqual(label(low), { icon: 'alert', text: 'disk low', wide: ` · ${disk === band ? '11.4' : '9.2'} GB free` })
+    assert.equal(popupOf(low).noUpgrade, undefined)
+  }
 })
 
 test('a rolled-back commit the ref still points at is named as a retry', () => {

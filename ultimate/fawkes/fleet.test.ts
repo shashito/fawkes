@@ -4,10 +4,11 @@
  */
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { describeFleet, fleet } from './fleet.ts'
+import { describeFleet, fleet, fleetCommits } from './fleet.ts'
 import type { FleetView, Status } from './types.ts'
 
 /** A binary that records its arguments and environment, prints `stdout` and exits `code`. */
@@ -76,4 +77,60 @@ test('fleet runs status --all --json without the host socket and reads the view 
   const usage = { code: 'usage', message: '`fawkes status --all` takes the supervisor and every app' }
   await assert.rejects(fleet(fakeFawkes(dir, JSON.stringify(usage), 2), env), { message: usage.message })
   await assert.rejects(fleet(fakeFawkes(dir, 'thread main panicked', 101), env), /answered no JSON/)
+})
+
+test('the fleet says the free disk of each volume, and the commit each app runs from its daemon history', async (t) => {
+  // Short, since a socket path has a length limit.
+  const dir = mkdtempSync('/tmp/fk-')
+  const answering = join(dir, 'a.sock')
+  const server = createServer((connection) => {
+    connection.on('data', () => {
+      const generation = (id: string, commit: string) => ({ id, commit })
+      const generations = [generation('g11', '1111111122222222'), generation('g12', '99960bb3c0ffee00')]
+      connection.end(`${JSON.stringify({ ok: true, result: { generations } })}\n`)
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(answering, resolve))
+  t.after(() => {
+    server.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const disk = (free: number, total: number, low = false) => ({ free, total, low, min_free: 10e9 })
+  const app = (name: string, over: Partial<Status>) => ({
+    name,
+    supervisor: null,
+    status: status({ name, ...over }),
+    error: null,
+  })
+  const process12 = { ...status({}).process, generation: 'g12' }
+  const view: FleetView = {
+    supervisor: null,
+    apps: [
+      app('a', { process: process12, socket: answering, disk: disk(11.5e9, 245e9, true) }),
+      app('b', { process: process12, socket: answering, disk: disk(50e9, 245e9) }),
+      // A dead socket and a generation the history lacks leave the commit out; no disk leaves the app out of the disk lines.
+      app('dead', { process: process12, socket: join(dir, 'none.sock') }),
+      app('lacking', { process: { ...process12, generation: 'g99' }, socket: answering }),
+    ],
+  }
+  const commits = await fleetCommits(view, 2_000)
+  assert.deepEqual(commits, { a: '99960bb3', b: '99960bb3' })
+
+  // One volume: its free space once, the least free of its apps, `low` when any says so, no names.
+  const lines = describeFleet(view, undefined, commits).split('\n')
+  assert.equal(lines[1], 'disk: 11.5 GB free of 245.0 GB, low')
+  assert.equal(lines.length, 6)
+  assert.match(lines[2], /^- a: running, g12 99960bb3, pid 41, port 4747/)
+  assert.match(lines[4], /^- dead: running, g12, pid 41/)
+  assert.match(lines[5], /^- lacking: running, g99, pid 41/)
+
+  // Two volumes: one line each, naming their apps.
+  view.apps.push(app('c', { process: process12, disk: disk(400e9, 1000e9) }))
+  assert.deepEqual(describeFleet(view, undefined, commits).split('\n').slice(1, 3), [
+    'disk: 11.5 GB free of 245.0 GB, low (a, b)',
+    'disk: 400.0 GB free of 1000.0 GB (c)',
+  ])
+
+  // No app with a disk, no disk line.
+  assert.doesNotMatch(describeFleet({ supervisor: null, apps: [app('x', {})] }), /disk:/)
 })

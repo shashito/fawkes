@@ -63,6 +63,8 @@ export type Status = {
   manifest?: string
   /** The app's state directory; the volume `disk` measures. Sent along with `version`. */
   state_dir?: string
+  /** The daemon's socket, which `fawkes status --all --json` sends; the fleet action asks it for `history`. */
+  socket?: string
   /** The commands the daemon accepts right now, as command lines without `fawkes` (`confirm g3`, `rollback`). */
   actions?: string[]
   /** Null when the measurement failed; absent from an older daemon's status. */

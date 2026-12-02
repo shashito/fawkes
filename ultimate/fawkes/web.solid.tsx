@@ -48,7 +48,7 @@ import {
   refreshEvery,
   setupLabel,
 } from './view.ts'
-import type { Icon, Label, Supervised, Tone } from './view.ts'
+import type { Icon, Label, Part, Supervised, Tone } from './view.ts'
 
 /** No arguments → what the status line shows. */
 const StateAction = actionRef<null, FawkesState>('fawkes', 'state')
@@ -98,16 +98,32 @@ const icons: Record<Icon, typeof Check> = {
   wrench: Wrench,
 }
 
-/** An item's icon and words, the part in `wide` hidden on a narrow screen. */
-function ItemLabel(props: { label: Label }) {
+/** An icon and words, the part in `wide` hidden on a narrow screen. */
+function ItemPart(props: { part: Part }) {
   return (
     <>
       <Dynamic
-        class={cn('size-3', props.label.icon === 'loader' && 'animate-spin')}
-        component={icons[props.label.icon]}
+        class={cn('size-3', props.part.icon === 'loader' && 'animate-spin')}
+        component={icons[props.part.icon]}
       />
-      {props.label.text}
-      <Show when={props.label.wide}>{(wide) => <span class="max-md:hidden">{wide()}</span>}</Show>
+      {props.part.text}
+      <Show when={props.part.wide}>{(wide) => <span class="max-md:hidden">{wide()}</span>}</Show>
+    </>
+  )
+}
+
+/** An item's words, and the part beside them in its own colour. */
+function ItemLabel(props: { label: Label }) {
+  return (
+    <>
+      <ItemPart part={props.label} />
+      <Show when={props.label.aside}>
+        {(aside) => (
+          <span class={cn('ml-1 flex items-center gap-1.5', toneText[aside().tone])}>
+            <ItemPart part={aside()} />
+          </span>
+        )}
+      </Show>
     </>
   )
 }
@@ -238,7 +254,7 @@ function Recent(props: { state: Supervised }) {
   )
 }
 
-function Behind(props: { behind: NonNullable<Supervised['behind']>; retry?: string }) {
+function Behind(props: { behind: NonNullable<Supervised['behind']>; retry?: string; noUpgrade?: string }) {
   const commits = createMemo(() => props.behind.commits.slice(0, 5))
   return (
     <div>
@@ -267,6 +283,7 @@ function Behind(props: { behind: NonNullable<Supervised['behind']>; retry?: stri
           </Show>
         </ul>
       </Show>
+      <Show when={props.noUpgrade}>{(text) => <Warning class="mt-1 text-warning" text={text()} />}</Show>
       <Show when={props.retry}>{(retry) => <div class="text-warning">{retry()}</div>}</Show>
       <Show when={props.behind.error}>
         {(error) => <div class="text-error">Last check failed: {error()}</div>}
@@ -320,7 +337,9 @@ function Popup(props: { state: Supervised; act: (name: Write) => Promise<void>; 
           )}
         </Show>
         <Show when={view().upgrade}>{(line) => <UpgradeRow line={line()} />}</Show>
-        <Show when={view().behind}>{(behind) => <Behind behind={behind()} retry={view().retry} />}</Show>
+        <Show when={view().behind}>
+          {(behind) => <Behind behind={behind()} noUpgrade={view().noUpgrade} retry={view().retry} />}
+        </Show>
         <ReleaseRow state={props.state} />
         <div class="border-t border-border/60 pt-2">
           <Generations state={props.state} />

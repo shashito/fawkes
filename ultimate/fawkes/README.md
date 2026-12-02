@@ -173,7 +173,11 @@ the status and the latest events. Everything shown is read from fields (`status.
 `rollback_cause`, the facts of each event), never from the text of a message. The item shows:
 
 - `✓ g7` (muted) while the running generation is current;
-- `↓ 3 new · upgrade` when the upgrade ref (`origin/main`) has commits the generation lacks (Fetching, below);
+- `↓ 3 new · upgrade` when the upgrade ref (`origin/main`) has commits the generation lacks (Fetching, below). A low
+  disk goes beside it in the warning colour, so new commits never hide behind it: `↓ 3 new · upgrade  ⚠ disk low ·
+  11.4 GB free` in the warning band, where an upgrade still runs, and `↓ 3 new  ⚠ disk low · upgrades refused` once
+  the daemon refuses a stage for the disk (free under `min_free`, and `stage` gone from `status.actions`). The popover
+  then drops the Upgrade button and says "No upgrade until 10.0 GB is free." under the commits;
 - the step in progress during an upgrade, or any other client's step (`stage`, `test g8`, `switch g8`, from
   `status.busy`);
 - `⏱ confirming 01:42` while the new generation awaits its confirm, with the reason in the popover when its checks
@@ -181,10 +185,11 @@ the status and the latest events. Everything shown is read from fields (`status.
 - `rolling back g8` while a rollback runs, and `restore failed` in red when its storage restore failed;
 - `g8 rolled back` or `upgrade failed`, in red, for an hour after it happened;
 - `disk low · 9.2 GB free` in the warning colour while `status.disk.low` (the daemon's decision for the volume of the
-  state directory), unless something above shows: those keep priority. An older daemon, or a failed measurement,
-  sends no `disk` and shows nothing. The popover adds a row, "Disk low: 9.2 GB free of 245.0 GB. Upgrades are
-  refused below 10.0 GB (the manifest's min_free); free disk space.", which also explains the missing
-  Upgrade button (`stage` leaves `status.actions` while the disk is under `min_free`);
+  state directory) and the ref brings nothing new, unless something above shows: those keep priority. An older
+  daemon, or a failed measurement, sends no `disk` and shows nothing. `low` starts above `min_free`, so the popover's
+  disk row tells the two apart: in the warning band "Disk low: 11.4 GB free of 245.0 GB. Upgrades still run; under
+  10.0 GB (the manifest's min_free) they are refused.", and once the daemon refuses a stage "Disk low: 9.2 GB free of
+  245.0 GB, under the manifest's min_free of 10.0 GB. Upgrades are refused until you free disk space.";
 - `fawkes too old` when the daemon's status has no `version`: it predates the fields this extension reads. The
   generation still holds the scheduler and confirms itself, but upgrades are off until Fawkes is upgraded;
 - `✓ g7 · fawkes 0.2.0` (muted) when a newer Fawkes is out or installed (Releases, below).
@@ -258,7 +263,10 @@ A live generation adds a prompt section (the generation's folder is the running 
 changes go live only through an upgrade; `restart` reboots the same generation), which never changes between turns
 so the prompt stays cached, and the `fawkes` tool: `status` (the generations, how the latest switch ended, what
 `status.actions` allows, recent events), `fleet` (`fawkes status --all --json`, without the host's `FAWKES_SOCKET` and
-`FAWKES_MANIFEST`: the supervisor and every app in the Fawkes home, one line each, this host's marked), or
+`FAWKES_MANIFEST`: the supervisor, the free disk once per volume (`disk: 11.5 GB free of 245.0 GB, low`, with the apps'
+names when there is more than one volume) and every app in the Fawkes home, one line each, this host's marked, with the
+8-character commit beside each generation, read from that daemon's `history` over its `status.socket` and left out when
+it does not answer within 5 seconds), or
 `upgrade {ref?}`. What needs an agent's attention (a pending confirm, a
 rollback of the last hour with its cause, a daemon that is too old, and a low disk) comes as a note with its next
 input, only when it changed since that conversation last heard, and once more when it no longer applies. A low disk
@@ -311,14 +319,19 @@ first host to run them: an upgrade or failure from before it is the state the ex
   Once the extension loads again on that host, the record is removed with a notice; removing it by hand starts the
   tries over. A host that does not load the extension leaves it to the hosts that do.
 
-- **Disk low:** one message per low-disk episode, for all hosts on the machine, whatever `afterUpgrade` says (it is no
-  upgrade task, and has no setting). While `status.disk.low`, the first host to create `disk-low` (an exclusive
-  create naming its manifest, written before the delivery since a full disk may take no write after it) tells the coordinator's @ultimate
-  to find what takes the space and report it, deleting nothing without the user's go; a delivery that fails removes
-  the file again, so the next tick retries. Once the claimer's own daemon says the disk is not low, it removes
-  `disk-low`, which ends the episode: the next time the disk runs low, it is told again. Only the claimer ends it, since
-  daemons can disagree (`min_free = 0`, another volume, a daemon restarted inside the recovery margin). Without `disk`
-  nothing changes; a claimer that is gone for good leaves the file, which is removed by hand.
+- **Disk low:** at most two messages per low-disk episode, for all hosts on the machine, whatever `afterUpgrade` says
+  (it is no upgrade task, and has no setting). While `status.disk.low`, the first host to create `disk-low` (an
+  exclusive create naming its manifest, written before the delivery since a full disk may take no write after it) tells
+  the coordinator's @ultimate. With 1 GB or more above `min_free` the message is one line that asks for nothing: the
+  host, the free space, that upgrades still run (they are refused below `min_free`) and that Fawkes tells again below
+  `min_free` + 1 GB. Below that line it asks to find what takes the space and report it, deleting nothing without the
+  user's go, with the facts. An episode that starts below the line sends only that; one that started quiet and later
+  drops below it sends it once, under a second exclusive claim, `disk-short`, taken by whichever host sees it first. A
+  delivery that fails removes the file it claimed, so the next tick retries. Once the claimer's own daemon says the
+  disk is not low, it removes both files, which ends the episode: the next time the disk runs low, it is told again.
+  Only the claimer ends it, since daemons can disagree (`min_free = 0`, which turns the checks off and never
+  escalates, another volume, a daemon restarted inside the recovery margin). Without `disk` nothing changes; a claimer
+  that is gone for good leaves the files, which are removed by hand.
 
 Success, failure, the give-up and the low disk go to `afterUpgrade.project`, else to the host's own @ultimate. A delivery that fails
 (the project's host is down) changes nothing, and the next tick tries again. Each delivery is a notice: "Fawkes: asked
@@ -332,8 +345,8 @@ environment against the clone's own preview helpers, so a change in Ultimate tha
 from fields), `release.test.ts` (versions, the redirect's tag and what the popover says), `fetch.test.ts` (the
 `fetchEvery` setting and the shared `FETCH_HEAD` gate, on a clone with a local bare `origin`), `tasks.test.ts` (the
 `afterUpgrade` and `autofix` settings, claims and locks, the install time, the reviewed tips on a real repository, the autofix
-decision, the texts and who owns an extension's folder), `fleet.test.ts` (the `fleet` action's call, its environment
-and its view), `step.test.ts` (`projectProgress` from `step` alone), `view.test.ts` (what the status line and popover say, from the
+decision, the texts and who owns an extension's folder), `fleet.test.ts` (the `fleet` action's call, its environment,
+its view, and its disk lines and commits from a history socket), `step.test.ts` (`projectProgress` from `step` alone), `view.test.ts` (what the status line and popover say, from the
 state) and the rest, and type-checks the server facet and the web facet the checked Ultimate loads (`web.solid.tsx` with
 Solid, `web.tsx` before) against an Ultimate checkout: `$ULTIMATE`, else `ultimateCheck` in the repository's
 `.ultimate/settings.json` (a path, or `live` for the generation the reachable Fawkes daemon runs, falling back to

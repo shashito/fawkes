@@ -20,15 +20,26 @@ export const sharedFolder = (userHome: string) => join(userHome, '.ultimate', 'f
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 
-/** Create `path`, holding `text`, unless it exists: true for the one caller that made it. */
+/**
+ * Create `path`, holding `text`, unless it exists: true for the one caller that made it. A write that fails (a full
+ * disk) removes the file again, since an empty claim would hold the task for good.
+ */
 export async function claim(path: string, text = `${process.pid} ${new Date().toISOString()}\n`) {
+  let file
   try {
-    const file = await open(path, 'wx')
+    file = await open(path, 'wx')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+  try {
     await file.writeFile(text)
     await file.close()
     return true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    // Best effort: the write's error is the one to report.
+    await file.close().catch(() => undefined)
+    await rm(path, { force: true })
     throw error
   }
 }

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync, realpathSync, writeFileSync } from 'node:fs'
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { access, mkdir, readFile, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -34,7 +34,7 @@ import {
   storageText,
 } from './facts.ts'
 import { cloneGitDir, fawkesSettings, fetchDue, fetchEvery, fetchRemote, lastFetch } from './fetch.ts'
-import { describeFleet, fleet } from './fleet.ts'
+import { describeFleet, fleet, fleetCommits } from './fleet.ts'
 import { deferRelease, releaseHold } from './hold.ts'
 import { extensionFolder, inspect, resolveClone, setupSteps } from './init.ts'
 import { parseVersion, reexecCommand, RELEASES, releaseText, tagOf, upgradeCommand } from './release.ts'
@@ -58,7 +58,9 @@ import {
   autofixBrief,
   autofixStep,
   DISK_LOW,
+  DISK_SHORT,
   diskLowText,
+  diskShort,
   diskStep,
   failureName,
   failingSince,
@@ -607,31 +609,61 @@ async function investigate(run: TaskRun, failure: Failure, instructions: string 
 }
 
 /**
- * Tell the coordinator once per low-disk episode, for all hosts: the first to claim `disk-low` delivers, and the file,
- * naming its manifest, stays until that host's daemon says the disk is not low. The claim comes before the delivery,
- * since a full disk may take the write after it, and goes again when the delivery fails, so the next tick retries.
+ * Tell the coordinator about a low disk, once per episode for all hosts: the first to claim `disk-low` delivers, and the
+ * file, naming its manifest, stays until that host's daemon says the disk is not low. Above `min_free` + 1 GB the
+ * message is a quiet line; an episode that starts below it, or runs below it later, asks once for an investigation, under
+ * a second claim, `disk-short`, which the claimer removes with `disk-low` at the end. Each claim comes before the
+ * delivery, since a full disk may take the write after it, and goes again when the delivery fails, so the next tick
+ * retries. The whole step runs under `disk.lock`, so one host's claim, removal of a stale `disk-short` or failed
+ * delivery never interleaves with another's escalation.
  */
 async function diskLow(run: TaskRun) {
   const { disk } = run.status
+  if (!disk) return
   const file = join(run.folder, DISK_LOW)
+  const shortFile = join(run.folder, DISK_SHORT)
   const me = run.facts.manifest
-  const claimer = await readFile(file, 'utf8').then(
-    (text) => text.trim(),
-    () => undefined,
-  )
-  const step = diskStep(disk, claimer, me)
-  if (step === 'clear') return rm(file, { force: true })
-  if (step !== 'claim' || !disk) return
-  const at = new Date().toISOString()
-  if (!(await claim(file, `${me}\n`))) return
-  try {
-    const stateDir = run.status.state_dir ?? 'its state directory'
-    await deliver(run, run.coordinator, diskLowText({ ...run.facts, disk, stateDir }), `fawkes-disk-low-${at}`)
-  } catch (error) {
-    await rm(file, { force: true })
-    throw error
-  }
-  run.host.notice(`Fawkes: told ${run.coordinator}'s @ultimate the disk is low`)
+  await withLock(join(run.folder, 'disk.lock'), async () => {
+    const claimer = await readFile(file, 'utf8').then(
+      (text) => text.trim(),
+      () => undefined,
+    )
+    const shortTold = await access(shortFile).then(
+      () => true,
+      () => false,
+    )
+    const step = diskStep(disk, claimer, shortTold, me)
+    if (step === 'clear') {
+      await rm(shortFile, { force: true })
+      return rm(file, { force: true })
+    }
+    if (step === 'idle') return
+    const at = new Date().toISOString()
+    const taken: string[] = []
+    const urgent = diskShort(disk)
+    try {
+      if (step === 'claim') {
+        if (!(await claim(file, `${me}\n`))) return
+        taken.push(file)
+        // A `disk-short` left by an episode whose end was cut short is not this episode's.
+        await rm(shortFile, { force: true })
+      }
+      if (urgent) {
+        if (!(await claim(shortFile, `${me}\n`))) return
+        taken.push(shortFile)
+      }
+      const stateDir = run.status.state_dir ?? 'its state directory'
+      await deliver(run, run.coordinator, diskLowText({ ...run.facts, disk, stateDir }), `fawkes-disk-low-${at}`)
+    } catch (error) {
+      await Promise.all(taken.map((path) => rm(path, { force: true })))
+      throw error
+    }
+    run.host.notice(
+      urgent
+        ? `Fawkes: asked ${run.coordinator}'s @ultimate to find what takes the disk space`
+        : `Fawkes: told ${run.coordinator}'s @ultimate the disk is getting low (no action needed)`,
+    )
+  })
 }
 
 /**
@@ -991,7 +1023,7 @@ export default function fawkesExtension(host: ExtensionHost) {
         name: 'fawkes',
         replay: 'unsafe',
         description:
-          'Ultimate under the Fawkes supervisor. status: this generation, how the latest switch ended (a rollback with its cause), the others, recent events and an upgrade in progress. fleet: `fawkes status --all`, the supervisor and every app on this machine, one line each (state, generation, pid, port, fawkes version, a switch under way, supervision). upgrade {ref?}: `fawkes upgrade` ref (default origin/main) in the background, which stages, tests and switches; the switch restarts this Ultimate and the new generation confirms itself, or is rolled back. After the restart, status says which.',
+          'Ultimate under the Fawkes supervisor. status: this generation, how the latest switch ended (a rollback with its cause), the others, recent events and an upgrade in progress. fleet: `fawkes status --all`, the supervisor, the free disk of each volume and every app on this machine, one line each (state, generation with its 8-character commit, pid, port, fawkes version, a switch under way, supervision). upgrade {ref?}: `fawkes upgrade` ref (default origin/main) in the background, which stages, tests and switches; the switch restarts this Ultimate and the new generation confirms itself, or is rolled back. After the restart, status says which.',
         parameters: obj({
           action: oneOf(['status', 'fleet', 'upgrade']),
           ref: opt(str({ description: 'Git ref to upgrade to; default origin/main' })),
@@ -1005,7 +1037,8 @@ export default function fawkesExtension(host: ExtensionHost) {
           if (args.action === 'fleet') {
             const bin = process.env.FAWKES_BIN
             if (!bin) throw new Error('FAWKES_BIN is not set, though Fawkes sets it for every app it starts')
-            return text(describeFleet(await fleet(bin), s.status?.name))
+            const view = await fleet(bin)
+            return text(describeFleet(view, s.status?.name, await fleetCommits(view)))
           }
           await check(host, false).catch(() => undefined)
           return text(describe(state(host)))

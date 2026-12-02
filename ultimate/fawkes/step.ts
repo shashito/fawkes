@@ -61,6 +61,15 @@ export function progress(status: Status | undefined): { label: string; index: nu
 export const allows = (status: Status | undefined, command: string) => !!status?.actions?.includes(command)
 
 /**
+ * The low disk while it is what refuses a stage: under `min_free` the daemon drops `stage` from `actions`. `low` also
+ * covers a warning band above `min_free`, where a stage is still taken; nothing there.
+ */
+export function diskRefusal(status: Status | undefined) {
+  const disk = lowDisk(status)
+  return disk && disk.free < disk.min_free && !allows(status, 'stage') ? disk : undefined
+}
+
+/**
  * Why `fawkes upgrade` cannot run now, or nothing. `actions` lists `stage` while a switch is pending, but that switch
  * refuses the next one, so an upgrade would stage and test only to be refused at its end.
  */
@@ -71,12 +80,9 @@ export function upgradeRefusal(status: Status | undefined) {
   if (status.pending) return rollbackNote(status) ?? `${status.pending.generation} still awaits its confirm`
   if (status.step === 'switching') return 'A switch is under way'
   if (!allows(status, 'stage')) {
-    // Low also covers the warning band above min_free, where stage is still taken: only below it is the disk the cause.
-    const disk = lowDisk(status)
     if (status.busy) return `Fawkes is busy: ${status.busy}`
-    return disk && disk.free < disk.min_free
-      ? `The disk is low (${diskText(disk)}): free disk space first`
-      : 'Fawkes does not take a stage now'
+    const disk = diskRefusal(status)
+    return disk ? `The disk is low (${diskText(disk)}): free disk space first` : 'Fawkes does not take a stage now'
   }
   return undefined
 }
