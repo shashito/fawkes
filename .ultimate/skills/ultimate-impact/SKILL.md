@@ -32,26 +32,47 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    (`git show <new>:<path> | grep -n "export"`). A moved symbol breaks `init.ts` or the type check at once.
 2. **The extension host API** (`server/extensions.ts`, `shared/extension-api.ts`, the `@/sdk` web exports): every
    `host.*` member the extension uses (`grep -ohE "host\.[a-zA-Z]+" ultimate/fawkes/*.ts | sort -u`), `onOpen`,
-   `onClose`, `harness` hold and release, `defineExtension`, `defineTool`, `section`, `hook`, and the web SDK's
-   `actionRef`, `useAction`, `defineWebExtension`.
-3. **How Ultimate starts:** `bin/ultimate.ts` (its arguments, `--no-open`, `ULTIMATE_HOME`, `ULTIMATE_PORT`,
+   `onClose`, `onLoadError`, `harness` hold and release, `defineExtension`, `defineTool`, `section` and `hook`.
+   Watch the lifecycle above all: an open's end is what stops the live timers (the second `host.onOpen` in
+   `server.ts`). Ultimate removed `host.onRelease` (a4bf59ee); since 8cbec42f the `onOpen` callback gets an
+   `AsyncDisposableStack` and defers its cleanup onto it, and the host disposes it when the open ends. `server.ts`
+   still calls `onRelease` where a host has it, for older kept generations. A commit that changes the `Opener`
+   type, when openers run again (a failed core swap reopens in the same process) or the order of release and
+   close changes when the timers stop.
+3. **The two web facets.** `web.solid.tsx` (Solid: `@/sdk/solid`, `@/components/ui/*.solid.tsx`, `solid-js`,
+   `@solidjs/web`, `@lucide/solid`) is what Ultimate loads from 99960bb3 on; `web.tsx` (React: `@/sdk`'s
+   `actionRef`, `useAction`, `defineWebExtension`, `@/components/ui/button` and `popover`) is what older generations
+   load. Both render what `view.ts` computes, so the words and tones live there once. Check the imports of the facet
+   `<new>` loads against `<new>`. `ultimate/check` type-checks only the facet its Ultimate loads (Solid when that
+   Ultimate has `node_modules/solid-js`), and the lander runs it against one Ultimate: while hosts run both kinds,
+   a change to either facet or to `view.ts` is checked against one generation of each kind by hand
+   (`ULTIMATE=~/.fawkes/<app>/current ultimate/check`).
+4. **How Ultimate starts:** `bin/ultimate.ts` (its arguments, `--no-open`, `ULTIMATE_HOME`, `ULTIMATE_PORT`,
    `ULTIMATE_USER_HOME`), `server/main.ts`, and `extensions/instance/server.ts` and `cleanup.ts`, which `start.ts`
    loads for a test run (`testEnv`, `cleanPreview`, the preview env `ULTIMATE_INSTANCE_OWNER`,
    `ULTIMATE_PREVIEW_BRANCH`).
-4. **Storage:** the files the hooks copy (`state.sqlite`, `trace.sqlite` and their WAL, in the home and in each
-   `chapters/<name>/`, plus `chapters.json` and `pending-chapter.json`), a change to Ultimate's chapter layout
-   (`chapterFiles` in `lib/chapters.ts`, `CHAPTERS_FILE`, `PENDING_CHAPTER`), a storage migration (a Pi Durable
-   upgrade, a schema change), or a new file in the home that holds state a rollback must restore.
-5. **The pause extension's API** (`extensions/pause/api.ts`), which the hold wraps.
-6. **Discovery that init.ts and the menu bar app read:** `ultimate.lock` and `project.json` in the home, the home's
+5. **Each generation's own code.** Before either phase starts, `start.ts` links the generation's
+   `node_modules/ultimate` to `..`, the generation itself (`own-code.ts`), so a user or project extension's
+   `ultimate/…` imports load that generation's code and not the shared clone. It works because Ultimate's Vite
+   resolves every package in the generation's `node_modules` from there (`resolve.dedupe` in
+   `server/vite-extensions.ts`). A commit that changes that dedupe, how extensions are loaded, or that ships a
+   real `node_modules/ultimate` (a folder: the generation then fails to start) breaks it.
+6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts`. They copy `state.sqlite` and `trace.sqlite`
+   of the home and of each `chapters/<name>/`, plus `chapters.json` (`CHAPTERS_FILE`) and `pending-chapter.json`
+   (`PENDING_CHAPTER`), and count a folder as a chapter by `CHAPTER_NAME`, a copy of Ultimate's own `NAME` rule.
+   Compare `<new>`'s `lib/chapters.ts` with `storage.ts`: a changed name rule, `chapterFiles` naming other files,
+   another chapters file or layout, a storage migration (a Pi Durable upgrade, a schema change), or a new file in
+   the home that holds state a rollback must restore each needs the hooks changed with it.
+7. **The pause extension's API** (`extensions/pause/api.ts`), which the hold wraps.
+8. **Discovery that init.ts and the menu bar app read:** `ultimate.lock` and `project.json` in the home, the home's
    name (`projectHome`), `trust.json`, `extensions.disable`, and the `update`, `status`, `tailscale` and `instance`
    extension actions the menu bar app calls (`~/Code/ultimate-menubar/Sources/UltimatesCore/UltimateAPI.swift`).
-7. **The packages:** a changed `pnpm-lock.yaml` or Node `engines` floor changes the install every stage runs, and
+9. **The packages:** a changed `pnpm-lock.yaml` or Node `engines` floor changes the install every stage runs, and
    the Node the hooks run on.
 
 Then run `ultimate/check` against the clone at `<new>`. Use a detached worktree in `/tmp`, removed by its exact path
 afterwards, when the clone is not at `<new>`. It type-checks the extension against Ultimate's own types, which
-catches most of 1, 2 and 5.
+catches most of 1, 2, 3 and 7, for the facet `<new>` loads.
 
 ## The answer
 
