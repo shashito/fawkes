@@ -328,7 +328,9 @@ first host to run them: an upgrade or failure from before it is the state the ex
   user's go, with the facts. An episode that starts below the line sends only that; one that started quiet and later
   drops below it sends it once, under a second exclusive claim, `disk-short`, taken by whichever host sees it first. A
   delivery that fails removes the file it claimed, so the next tick retries. Once the claimer's own daemon says the
-  disk is not low, it removes both files, which ends the episode: the next time the disk runs low, it is told again.
+  disk is not low and it has `min_free` + 5 GB free (2 GB above the daemon's recovery line, so a disk that temporary
+  builds swing across that line stays one episode; only not low when `min_free = 0`), it removes both files, which
+  ends the episode: the next time the disk runs low, it is told again.
   Only the claimer ends it, since daemons can disagree (`min_free = 0`, which turns the checks off and never
   escalates, another volume, a daemon restarted inside the recovery margin). Without `disk` nothing changes; a claimer
   that is gone for good leaves the files, which are removed by hand.

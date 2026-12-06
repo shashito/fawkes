@@ -390,7 +390,7 @@ test('an extension belongs to the project whose root is its repository; one in a
   assert.deepEqual(await ownerOf(join(root, 'loose'), projects), { path: join(root, 'loose') })
 })
 
-test('a low disk is told once per episode: claim while low and unclaimed, escalate once below min_free + 1 GB, clear once it has room, idle without a measurement', async (t) => {
+test('a low disk is told once per episode: claim while low and unclaimed, escalate once below min_free + 1 GB, clear once min_free + 5 GB is free, idle without a measurement', async (t) => {
   const quiet = { free: 11.5e9, total: 245e9, low: true, min_free: 10e9 }
   const short = { free: 10.5e9, total: 245e9, low: true, min_free: 10e9 }
   const room = { free: 80e9, total: 245e9, low: false, min_free: 10e9 }
@@ -406,6 +406,13 @@ test('a low disk is told once per episode: claim while low and unclaimed, escala
   assert.equal(diskStep(room, a, true, a), 'clear')
   assert.equal(diskStep(room, a, false, a), 'clear')
   assert.equal(diskStep(room, undefined, false, a), 'idle')
+  // The daemon recovers at min_free + 3 GB, but builds swing the disk past that line: the episode lasts to min_free + 5 GB.
+  const recovered = { free: 14e9, total: 245e9, low: false, min_free: 10e9 }
+  assert.equal(diskStep(recovered, a, false, a), 'idle')
+  assert.equal(diskStep(recovered, a, true, a), 'idle')
+  assert.equal(diskStep({ ...recovered, free: 15e9 }, a, false, a), 'clear')
+  // With the checks off there is no line to rise above: the daemon's own word ends it.
+  assert.equal(diskStep({ free: 1e9, total: 245e9, low: false, min_free: 0 }, a, false, a), 'clear')
   // Hosts that disagree (b has min_free = 0, or another volume) keep one episode: b neither ends a's claim nor claims.
   assert.equal(diskStep(room, a, false, b), 'idle')
   assert.equal(diskStep(quiet, a, false, b), 'idle')
@@ -452,4 +459,5 @@ test('the disk-low message names the volume, the space and the rules, and its fa
   assert.match(text, /delete nothing without their go/)
   assert.match(text, /- Host: ultimate, manifest \/m\/fawkes\.toml/)
   assert.match(text, /- Free: 9200000000 bytes of 245000000000/)
+  assert.match(text, /asks again only after the disk has had 15\.0 GB free\.$/)
 })

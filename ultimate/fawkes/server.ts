@@ -610,7 +610,8 @@ async function investigate(run: TaskRun, failure: Failure, instructions: string 
 
 /**
  * Tell the coordinator about a low disk, once per episode for all hosts: the first to claim `disk-low` delivers, and the
- * file, naming its manifest, stays until that host's daemon says the disk is not low. Above `min_free` + 1 GB the
+ * file, naming its manifest, stays until that host's daemon says the disk is not low and has `min_free` + 5 GB free
+ * (`diskStep`), so a disk that swings across the daemon's recovery line is told once. Above `min_free` + 1 GB the
  * message is a quiet line; an episode that starts below it, or runs below it later, asks once for an investigation, under
  * a second claim, `disk-short`, which the claimer removes with `disk-low` at the end. Each claim comes before the
  * delivery, since a full disk may take the write after it, and goes again when the delivery fails, so the next tick

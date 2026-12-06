@@ -166,6 +166,13 @@ export const DISK_SHORT = 'disk-short'
 /** How far above `min_free` the free space stays before the disk needs an investigation: bytes (decimal GB). */
 const SHORT_MARGIN = 1e9
 
+/**
+ * How far above `min_free` the free space must rise before a low-disk episode ends: bytes (decimal GB). The daemon
+ * recovers at `min_free` + 3 GB, but temporary builds swing the disk across that line, and each swing would start an
+ * episode and send another message; 2 GB above it, a swing back down is a new shortage.
+ */
+const END_MARGIN = 5e9
+
 /** Free space within 1 GB of `min_free`, where upgrades are about to be refused. Never with `min_free = 0` (checks off). */
 export const diskShort = (disk: Disk) => disk.min_free > 0 && disk.free < disk.min_free + SHORT_MARGIN
 
@@ -176,10 +183,11 @@ export type DiskStep = 'claim' | 'escalate' | 'clear' | 'idle'
  * `disk-low` file names), whether `disk-short` exists and this host's manifest. Claim the episode while the disk is low
  * and nobody has; its text depends on the band (`diskLowText`): a quiet line from `min_free` + 1 GB up to the daemon's
  * low line, the investigation below. An episode that began quiet and whose disk then runs short is `escalate`d, for
- * whichever host sees it first. End it once the claimer's own daemon says the disk has room. Only the claimer ends it:
- * daemons can disagree (`min_free = 0`, another volume, a restarted daemon inside the recovery margin), and a host that
- * sees room must not reopen an episode another host still sees. No `disk` (an older daemon, or a failed measurement)
- * says nothing about the episode.
+ * whichever host sees it first. End it once the claimer's own daemon says the disk is not low and has `min_free` + 5 GB
+ * free (`END_MARGIN`; only not low with `min_free = 0`, the checks off), so a disk that swings across the daemon's
+ * recovery line stays one episode and sends nothing more. Only the claimer ends it: daemons can disagree (`min_free =
+ * 0`, another volume, a restarted daemon inside the recovery margin), and a host that sees room must not reopen an
+ * episode another host still sees. No `disk` (an older daemon, or a failed measurement) says nothing about the episode.
  */
 export function diskStep(
   disk: Disk | null | undefined,
@@ -189,7 +197,7 @@ export function diskStep(
 ): DiskStep {
   if (!disk) return 'idle'
   if (claimer === undefined) return disk.low ? 'claim' : 'idle'
-  if (claimer === me && !disk.low) return 'clear'
+  if (claimer === me && !disk.low && (disk.min_free === 0 || disk.free >= disk.min_free + END_MARGIN)) return 'clear'
   return disk.low && diskShort(disk) && !shortTold ? 'escalate' : 'idle'
 }
 
@@ -421,6 +429,6 @@ export function diskLowText(facts: HostFacts & { disk: Disk; stateDir: string })
     `- Host: ${host}, manifest ${manifest}`,
     `- Volume of: ${stateDir}`,
     `- Free: ${disk.free} bytes of ${disk.total}`,
-    '- Fawkes asks this once per episode, for all hosts on this machine; it asks again only after the disk has had room.',
+    `- Fawkes asks this once per episode, for all hosts on this machine; it asks again only after the disk has had ${gigabytes(disk.min_free + END_MARGIN)} free.`,
   ].join('\n')
 }
