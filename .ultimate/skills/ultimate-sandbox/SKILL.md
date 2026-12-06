@@ -62,7 +62,7 @@ the live host's `ULTIMATE_*` and `FAWKES_*` variables.
 
    With `adopt = true` it tests the clone's HEAD and makes it permanent, and the host comes back on the same port.
 5. **Clean up** when done, whatever happened: `sh .ultimate/skills/ultimate-sandbox/sandbox.sh down` stops every
-   process it started and deletes the folder. Then `df -h /`.
+   process it started and deletes the folder. Then `df -H /` (decimal GB, as Fawkes reports them).
 
 ## Never
 

@@ -6,9 +6,12 @@ description: "Free disk space taken by Fawkes work on this Mac: cargo-clean idle
 # Free disk
 
 Disk is tight on this Mac: one Fawkes `target/` is about 2 GB, and the disk once fell under 1 GB free. The lander
-frees a landed branch's checkout, so run this only when space runs low: `df -h /` shows under about 10 GB free, or
+frees a landed branch's checkout, so run this only when space runs low: `df -H /` shows under about 10 GB free, or
 a build or test failed with ENOSPC. A clean costs every idle worktree its next build. `free-disk.sh` sits next to
 this file, in the host project at `~/Code/fawkes/.ultimate/skills/free-disk/free-disk.sh`.
+
+Measure with `df -H` (decimal GB, as Fawkes reports `min_free` and its disk cards), never `df -h` (GiB, about 7%
+smaller): agents reading `df -h` have overstated a shortage. The script prints decimal sizes too.
 
 ## Steps
 
@@ -29,7 +32,7 @@ this file, in the host project at `~/Code/fawkes/.ultimate/skills/free-disk/free
 
    Without `--clean` it only reports. With it, it runs `cargo clean` in every Fawkes worktree and lander checkout
    that is not skipped and that no process is inside (as working directory, executable or open file), and prints
-   what each freed and `df -h` afterwards. It exits 1 when a `cargo clean` failed, with cargo's message above.
+   what each freed and `df -H` afterwards. It exits 1 when a `cargo clean` failed, with cargo's message above.
    The process check is a snapshot: a build that starts in a checkout right after it can lose its target and
    fail, so the `--skip` list is what keeps busy branches safe.
 
@@ -44,9 +47,10 @@ this file, in the host project at `~/Code/fawkes/.ultimate/skills/free-disk/free
    The script deletes nothing itself, so it never waits on a guard hold.
 
 4. **If that was not enough, report the rest.** `free-disk.sh --report` prints the same report, then the sizes of
-   the big items outside Fawkes' work that have filled this disk before, and `docker system df`. It deletes
-   nothing and takes no `--clean` or `--skip`. Give Ashley the lines and ask which to free; nothing there is yours
-   to delete.
+   the big items outside Fawkes' work that have filled this disk before, the `$TMPDIR/tmp.*` folders by age (and
+   the largest ones older than a day that no process has open), each Fawkes app's generations against its
+   manifest's `keep`, and `docker system df`. It deletes nothing and takes no `--clean` or `--skip`. Below 10 GB
+   free, delete what the standing order allows (below), then give Ashley the rest of the lines and ask.
 
 ## What is free to delete, and what to ask about
 
@@ -55,16 +59,24 @@ Free to delete, without asking:
 - An idle worktree's or lander checkout's `target/` (with `--clean`, which leaves busy and skipped ones).
 - A stale `/tmp/fk*` folder the script lists, by its exact path.
 
+Free to delete without asking only while the disk is below 10 GB free (Ashley's standing order of Dec 6 in
+`~/.ultimate/AGENTS.md`); report each with its size afterwards:
+
+- The Claude app's VM: `~/Library/Application Support/Claude/vm_bundles` or `claude-code-vm`. It frees space only
+  until the app needs it again, which downloads it anew.
+- Unused Docker images: `docker image prune -a`, then `colima ssh -- sudo fstrim -a`. It costs `just ci` its images.
+- The uv cache: `uv cache clean`.
+- `$TMPDIR/tmp.*` folders older than a day that no process has open: the ones `--report` lists, each by its path.
+
 Ask Ashley first, each by name and size from `--report`:
 
-- `~/Library/Application Support/Claude/vm_bundles`: the Claude app's sandbox VM. Deleting it
-  frees space only until the app uses its sandbox again, which downloads it anew.
-- Colima: `~/.colima` holds its VM disks, Docker's data inside them; `docker system df` shows what is
-  reclaimable. The prunes for it (`docker image prune -a`, `docker builder prune -a`, `docker volume prune -a`,
-  then `colima ssh -- sudo fstrim -av`) cost `just ci` its images.
+- Colima's VM itself (`~/.colima`), Docker's build cache and volumes (`docker builder prune -a`,
+  `docker volume prune -a`), and Docker Desktop's data (`~/Library/Containers/com.docker.docker`).
+- Fawkes generations: a manifest's `keep` is Ashley's (`~/.fawkes` is his); `--report` shows apps over it, and
+  `fawkes prune --manifest <name>` removes only what is past `keep`.
 - `~/Library/Developer/Xcode/iOS DeviceSupport`: Xcode downloads it again for a device it needs.
-- `~/.cache`: `act` holds `just ci`'s images and actions, `uv` its packages.
-- `$TMPDIR` (`/var/folders/…/T`): running apps and builds keep files there.
+- The rest of `~/.cache`: `act` holds `just ci`'s images and actions.
+- The rest of `$TMPDIR` (`/var/folders/…/T`): running apps and builds keep files there.
 
 ## Never
 

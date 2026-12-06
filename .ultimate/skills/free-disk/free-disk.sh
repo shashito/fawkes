@@ -11,8 +11,12 @@
 # lander checkout that is not skipped and has no process inside it.
 #
 # --report changes nothing either: it adds the sizes of the big items outside Fawkes' work that have filled this
-# disk before (the Claude app's VM bundles, Colima and its Docker data, Xcode's device support, ~/.cache and
-# $TMPDIR). They are not this script's to free; it lists them for whoever asks the user.
+# disk before (the Claude app's VM, Colima and its Docker data, Docker Desktop's data, Xcode's device support,
+# ~/.cache with uv's cache, and $TMPDIR), the $TMPDIR/tmp.* folders by age, and each Fawkes app's generations
+# against its manifest's `keep`. They are not this script's to free; it lists them for whoever frees them or asks
+# the user (the standing order in ~/.ultimate/AGENTS.md says which may go without asking).
+#
+# Sizes are decimal (GB, as Fawkes and `df -H` report them), not GiB.
 #
 # The script deletes nothing itself: cargo removes the build folders, and whoever runs it removes the listed
 # stale folders with one `rm -rf <path>` each, a literal path the guard extension can read. It never touches
@@ -76,11 +80,13 @@ kilobytes() {
 	if [ -e "$1" ]; then du -sk "$1" 2>/dev/null | cut -f1; else echo 0; fi
 }
 
+# Decimal units from du's kilobytes (KiB), so they compare with Fawkes' GB and `df -H`.
 human() {
 	awk -v k="$1" 'BEGIN {
-		if (k >= 1048576) printf "%.1fG", k / 1048576
-		else if (k >= 1024) printf "%.0fM", k / 1024
-		else printf "%dK", k
+		b = k * 1024
+		if (b >= 1e9) printf "%.1fG", b / 1e9
+		else if (b >= 1e6) printf "%.0fM", b / 1e6
+		else printf "%.0fK", b / 1e3
 	}'
 }
 
@@ -88,8 +94,17 @@ human() {
 # path but a Unix socket by the path it was bound at, so both are looked for. Without a usable lsof every
 # directory counts as busy.
 busy() {
+	snapshot
+	inside "$1"
+}
+
+snapshot() {
 	# lsof exits 1 when it cannot read some process, which is normal; no output at all means it did not run.
 	lsof -nP -Fn >"$open" 2>/dev/null || true
+}
+
+# Whether the last snapshot has a process inside directory $1, for many folders against one lsof.
+inside() {
 	[ -s "$open" ] || return 0
 	for path in "$1" "$(resolve "$1")"; do
 		if grep -q -x -F "n$path" "$open" || grep -q -F "n$path/" "$open"; then
@@ -118,7 +133,7 @@ leftovers() {
 }
 
 echo "Disk:"
-df -h "$home"
+df -H "$home"
 
 echo
 echo "Targets:"
@@ -152,14 +167,73 @@ item() {
 
 if [ -n "$report" ]; then
 	echo
-	echo "Elsewhere on this Mac, to ask the user about before deleting any:"
+	echo "Elsewhere on this Mac (below 10 GB free, AGENTS.md's standing order says which may go without asking):"
 	item "$home/Library/Application Support/Claude/vm_bundles" "the Claude app's sandbox VM; it comes back whenever the app uses its sandbox"
+	item "$home/Library/Application Support/Claude/claude-code-vm" "the Claude app's Claude Code VM; it comes back when the app needs it"
 	item "$home/.colima" "Colima's VM disks, Docker's data below included"
+	item "$home/Library/Containers/com.docker.docker" "Docker Desktop's VM and data"
 	item "$home/Library/Developer/Xcode/iOS DeviceSupport" "Xcode's symbols for each iOS version a device ran"
 	item "$home/.cache" "tool caches, the two big ones below"
 	item "$home/.cache/act" "act's images and actions, for just ci"
 	item "$home/.cache/uv" "uv's packages"
 	if [ -n "${TMPDIR:-}" ]; then item "${TMPDIR%/}" "this user's temporary folder"; fi
+
+	if [ -n "${TMPDIR:-}" ]; then
+		echo
+		echo "\$TMPDIR/tmp.* folders by age (days since last change, size, open: a process has a file in it):"
+		now=$(date +%s)
+		snapshot
+		for folder in "${TMPDIR%/}"/tmp.*; do
+			[ -d "$folder" ] && [ ! -L "$folder" ] || continue
+			days=$(((now - $(stat -f %m "$folder")) / 86400))
+			state=
+			if inside "$folder"; then state=" open"; fi
+			printf '%s\t%s\t%s%s\n' "$days" "$(kilobytes "$folder")" "$folder" "$state"
+		done | sort -t "$(printf '\t')" -k1,1nr -k2,2nr >"$output"
+		if [ -s "$output" ]; then
+			awk -F '\t' '{
+				bucket = $1 < 1 ? "under a day" : $1 < 7 ? "1 to 6 days" : "a week or more"
+				count[bucket]++; size[bucket] += $2
+			} END {
+				split("a week or more|1 to 6 days|under a day", order, "|")
+				for (i = 1; i <= 3; i++) if (count[order[i]]) printf "  %-15s %4d folders  %s\n", order[i], count[order[i]], size[order[i]]
+			}' "$output" | while IFS= read -r line; do
+				# The size column is kilobytes; print it in decimal units.
+				kb=${line##* }
+				printf '%s%s\n' "${line% *}" "$(human "$kb")"
+			done
+			echo "  Older than a day and not open, largest first (up to 20):"
+			awk -F '\t' '$1 >= 1 && $3 !~ / open$/' "$output" | sort -t "$(printf '\t')" -k2,2nr | head -20 >"$freed"
+			if [ -s "$freed" ]; then
+				while IFS="$(printf '\t')" read -r days kb folder; do
+					printf '  %6s  %3sd  %s\n' "$(human "$kb")" "$days" "$folder"
+				done <"$freed"
+			else
+				echo "    none"
+			fi
+			: >"$freed"
+		else
+			echo "  none"
+		fi
+	fi
+
+	echo
+	echo "Fawkes generations against each manifest's keep (prune removes the ones past it):"
+	for manifest in "$home"/.fawkes/*.toml; do
+		[ -f "$manifest" ] || continue
+		name=$(basename "$manifest" .toml)
+		generations="$home/.fawkes/$name/generations"
+		[ -d "$generations" ] || continue
+		count=$(find "$generations" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
+		keep=$(sed -n 's/^keep *= *\([0-9][0-9]*\).*/\1/p' "$manifest" | head -1)
+		note=
+		if [ -z "$keep" ]; then
+			keep=all
+		elif [ "$count" -gt "$keep" ]; then
+			note=" (over keep: fawkes prune --manifest $name)"
+		fi
+		printf '  %6s  %-12s %s generations, keep %s%s\n' "$(human "$(kilobytes "$generations")")" "$name" "$count" "$keep" "$note"
+	done
 	echo
 	echo "Docker in Colima (docker system df):"
 	if command -v docker >/dev/null 2>&1 && docker system df >"$output" 2>&1; then
@@ -201,6 +275,6 @@ done
 
 echo
 echo "Freed $(human "$(awk '{ total += $1 } END { print total + 0 }' "$freed")") (by du; APFS clones share blocks, so df shows the real gain)"
-df -h "$home"
+df -H "$home"
 # A checkout that failed to clean fails the run, after the report.
 [ ! -s "$failed" ]
