@@ -128,6 +128,7 @@ impl Daemon {
         let mut next_cap = Instant::now() + CAP_EVERY;
         while !self.shutting_down() {
             let seen = self.wake.seen();
+            self.keep_awake();
             let pass = self.tick();
             let now = Instant::now();
             if now >= next_cap {
@@ -149,6 +150,20 @@ impl Daemon {
                 .then(|| next_cap.saturating_duration_since(now));
             self.wake
                 .wait(seen, [sleep, cap].into_iter().flatten().min());
+        }
+    }
+
+    /// Hold the machine awake while a switch is under way or pending, and let go once it is confirmed, rolled back
+    /// or failed: the deadline runs on while the machine sleeps. Every change wakes the supervisor, so this follows
+    /// the step as soon as it is written, from whatever wrote it.
+    fn keep_awake(&self) {
+        let wanted = !self.shutting_down()
+            && matches!(
+                self.inner().store.state().txn,
+                Some(Txn::Switching { .. } | Txn::Pending(_))
+            );
+        if let Some(e) = self.awake.hold(wanted) {
+            self.event(EventKind::Error, None, e);
         }
     }
 

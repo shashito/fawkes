@@ -2,9 +2,9 @@
 //!
 //! Locking: `inner` holds everything that changes (state.json, the live process, the busy slots). It is never held
 //! across a slow step; stages, tests and stops run unlocked and take `inner` again to record their outcome.
-//! Lock order is `inner` before `manifest` before `log` before `hub` and `echo` (`step_pgids`, `downs` and `reexec`
-//! are only ever taken alone, and `wake` last, with nothing taken while it is held), and nothing waits for another
-//! thread while holding one. Events go to the hub and to stderr's queue while `log` is held, so every subscriber sees
+//! Lock order is `inner` before `manifest` before `log` before `hub` and `echo` (`step_pgids`, `downs`, `reexec` and
+//! `awake`'s are only ever taken alone, and `wake` last, with nothing taken while it is held), and nothing waits for
+//! another thread while holding one. Events go to the hub and to stderr's queue while `log` is held, so every subscriber sees
 //! them once and in `seq` order. No thread that may hold a lock writes stderr: a thread of its own does (`Echo`).
 //!
 //! Neither the accept loop nor the supervisor polls: the accept loop sleeps in `poll(2)` on the socket and a pipe the
@@ -14,12 +14,14 @@
 //! Panics abort the process (`Cargo.toml`): the init system restarts the daemon and its startup recovers a pending
 //! switch, so no thread ever carries on past a broken invariant and no mutex is ever poisoned.
 
+mod awake;
 mod lifecycle;
 mod reexec;
 pub(crate) mod server;
 mod supervisor;
 mod transactions;
 
+use awake::KeepAwake;
 use server::{Admission, bind, refuse, register};
 
 use crate::manifest::{Manifest, Vars};
@@ -458,6 +460,8 @@ pub struct Daemon {
     /// Whether the supervision thread last found the state directory's volume low (`watch_disk`): the memory of the
     /// hysteresis. An atomic of its own, so that measuring the disk never holds `inner`.
     disk_low: AtomicBool,
+    /// The power assertion held from a switch until its confirm or rollback (`keep_awake`).
+    awake: KeepAwake,
 }
 
 /// How long a daemon shutting down waits, once its app has stopped, for the requests it is serving to send their
@@ -584,6 +588,7 @@ impl Daemon {
             reexec: Mutex::new(None),
             draining: AtomicBool::new(false),
             disk_low: AtomicBool::new(false),
+            awake: KeepAwake::new(),
         });
         let flush = Flush {
             daemon: daemon.clone(),
@@ -872,6 +877,8 @@ impl Daemon {
         for pgid in lock(&self.step_pgids).drain(..) {
             process::kill_group(pgid);
         }
+        // A switch left pending rolls back at the next start whatever its deadline: nothing is left to stay awake for.
+        self.awake.hold(false);
         // The process exits soon after this returns, and with it every thread: a switch cut short above has freed
         // the live slot but may not have sent its `busy` yet. Each connection's end moves `wake` from now on.
         self.wait_until(ANSWER_WAIT, || self.open.load(Ordering::SeqCst) == 0);
@@ -1331,6 +1338,7 @@ mod tests {
             reexec: Mutex::new(None),
             draining: AtomicBool::new(false),
             disk_low: AtomicBool::new(false),
+            awake: KeepAwake::new(),
         }
     }
 

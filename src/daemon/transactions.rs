@@ -763,6 +763,9 @@ impl Daemon {
             })
             .map_err(|e| e.with_hint(&unchanged))?;
         }
+        // Status names the step, and the supervisor holds the machine awake from here (`keep_awake`), before the old
+        // generation stops: nothing else may be holding it then.
+        self.changed();
 
         // Stop first: no write of the old generation can land after the snapshot. A crash restart the old generation
         // was waiting for is held back too, and given back if the switch fails before its point of no return.

@@ -202,9 +202,14 @@ of the `state_dir` and keeps `stage`, the one step that writes a gigabyte, off a
 4. Mark the target `current` and write the step `pending` with its deadline (absolute time) to `state.json`, then
    start the target on the live port. The deadline is wall-clock time, so it survives a daemon restart, and it also
    runs on while the machine sleeps: a switch whose deadline passes during a sleep rolls back on wake (within a
-   second, as after a change of the system clock), however healthy the new generation was. Confirm before closing the lid, or give a longer `--deadline`. The intent is on disk before any process of the target exists, so a daemon
-   that dies from here on rolls the switch back at its next start. If the target cannot be started, the switch is
-   rolled back at once (below).
+   second, as after a change of the system clock), however healthy the new generation was. On macOS the daemon
+   holds a sleep assertion from the step `switching` until the switch is confirmed, rolled back or fails (a
+   `caffeinate -i -s -w <daemon pid>` it starts and kills, which ends with the daemon if it dies), so idle sleep
+   cannot pass the deadline; a `caffeinate` that cannot start is logged as an `error` event and the switch goes on.
+   Closing the lid or a forced sleep still sleeps the machine: confirm before closing the lid, or give a longer
+   `--deadline`. The intent is on disk before any process of the target exists, so a daemon that dies from here on
+   rolls the switch back at its next start. If the target cannot be started, the switch is rolled back at once
+   (below).
 5. Health-check it in the background and log `healthy` when it passes. Health never confirms: only `confirm` does.
    A check that gives up after `health.timeout` logs `unhealthy`; with `rollback_on_unhealthy = true` in the
    manifest the switch then rolls back at once (reason `health check failed`) instead of at its deadline; that

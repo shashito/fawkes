@@ -209,6 +209,9 @@ impl Daemon {
         self.wait_until(ANSWER_WAIT, || self.open.load(Ordering::SeqCst) <= 1);
         self.draining.store(false, Ordering::SeqCst);
         self.flush_echo();
+        // The exec would lose its handle and leave it unreaped. `reexec` is refused during a switch, so nothing wants
+        // it held; one the supervisor has not let go of yet goes now, before `inner` is held across the exec.
+        self.awake.hold(false);
         let failed = {
             let mut inner = self.inner();
             // Checked again: since the answer the app may have crashed and been restarted, with a health check. Before

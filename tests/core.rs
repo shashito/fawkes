@@ -188,6 +188,31 @@ fn upgrade_confirms_and_a_missed_deadline_rolls_back_code_and_storage() {
     );
 }
 
+/// On macOS the daemon keeps the machine awake from a switch until its confirm or rollback, since the deadline runs on
+/// while the machine sleeps; elsewhere it holds nothing.
+#[test]
+fn a_pending_switch_keeps_the_machine_awake_until_it_is_decided() {
+    let mut h = Harness::new("");
+    h.commit("v1", "confirm");
+    h.commit("v2", "never");
+    h.start_daemon();
+    make_permanent(&h, "v1", "g1");
+    h.wait("the confirm to let the machine sleep", 5, || {
+        !holds_awake(&h)
+    });
+
+    h.ok(&["stage", "v2"]);
+    h.ok(&["test", "g2"]);
+    h.ok(&["switch", "g2"]);
+    h.wait("the pending switch to keep the machine awake", 5, || {
+        holds_awake(&h) == cfg!(target_os = "macos")
+    });
+    h.ok(&["rollback"]);
+    h.wait("the rollback to let the machine sleep", 5, || {
+        !holds_awake(&h)
+    });
+}
+
 /// The daemon dies (SIGKILL) while a switch awaits confirm: its next start ends the app it left behind, restores the
 /// storage and runs the permanent generation again. Before that, a switch with an out-of-range deadline is refused
 /// before anything stops, and a second daemon for the same state directory is refused.
@@ -1357,6 +1382,21 @@ fn event_of(h: &Harness, kind: &str, id: &str) -> Value {
         !events_of(h, kind, id).is_empty()
     });
     events_of(h, kind, id).remove(0)
+}
+
+/// Whether the daemon holds the machine awake: a `caffeinate` among its children, found by the daemon's pid, so
+/// another suite's daemons never count.
+fn holds_awake(h: &Harness) -> bool {
+    let daemon = h.status()["daemon_pid"].as_i64().unwrap().to_string();
+    let ps = std::process::Command::new("ps")
+        .args(["-A", "-o", "ppid=,comm="])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&ps.stdout).lines().any(|line| {
+        let mut fields = line.split_whitespace();
+        fields.next() == Some(daemon.as_str())
+            && fields.next().is_some_and(|c| c.ends_with("caffeinate"))
+    })
 }
 
 /// `path` below the state directory, as the daemon names it: the resolved one (`/tmp` is `/private/tmp` on macOS).
