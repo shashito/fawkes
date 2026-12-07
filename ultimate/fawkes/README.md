@@ -38,7 +38,10 @@ Run again, it changes nothing. Exit codes: 0 done, 1 failed or refused, 2 usage.
 Ultimate decides where a project's home is, whose trust a worktree shares and how settings are saved, so `init.ts`
 loads those helpers from the clone at run time. The clone is `--ultimate`, else `$ULTIMATE`, else the clone behind
 `ultimate` on `PATH` (a link to `<clone>/bin/ultimate.ts`, or a pnpm shim naming it), else `~/Code/ultimate`: the first
-that names something is used, and it must have `bin/ultimate.ts` and `node_modules`. `FAWKES_HOME` (default
+that names something is used, and it must have `bin/ultimate.ts` and `node_modules`. A Fawkes generation is refused
+(`<state_dir>/generations/g<N>/code`, a folder in it, or the `current` link to it), with a message that names
+`~/Code/ultimate`: it would become the manifest's `repo`, which Fawkes stages from, yet it is a worktree of the clone at
+one commit that a prune removes. `FAWKES_HOME` (default
 `$HOME/.fawkes`, where `fawkes` looks) and `ULTIMATE_USER_HOME` (default: the home directory) move the Fawkes home and
 the user's `.ultimate/`.
 

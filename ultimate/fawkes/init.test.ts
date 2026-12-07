@@ -13,16 +13,57 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { setupSteps } from './init.ts'
+import { resolveClone, setupSteps } from './init.ts'
 
 const folder = realpathSync(dirname(fileURLToPath(import.meta.url)))
-const clone = process.env.ULTIMATE ?? join(homedir(), 'Code/ultimate')
+const checked = process.env.ULTIMATE ?? join(homedir(), 'Code/ultimate')
+
+/**
+ * The checked Ultimate may be a Fawkes generation (`ultimateCheck: live`), which init refuses as a clone, so init gets
+ * a stand-in folder: the pieces init uses, linked to the checked Ultimate's.
+ */
+function standIn(root: string) {
+  const clone = join(root, 'ultimate')
+  mkdirSync(clone)
+  for (const piece of ['bin', 'lib', 'node_modules']) symlinkSync(join(checked, piece), join(clone, piece))
+  return clone
+}
+
+test('init refuses a Fawkes generation as the clone, and names the shared clone', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'fkgen-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const ultimateLike = (path: string) => {
+    mkdirSync(join(path, 'bin'), { recursive: true })
+    mkdirSync(join(path, 'node_modules'))
+    writeFileSync(join(path, 'bin/ultimate.ts'), '')
+    return path
+  }
+  const stateDir = join(root, '.fawkes/mae-qt')
+  const generation = ultimateLike(join(stateDir, 'generations/g4/code'))
+  symlinkSync('generations/g4/code', join(stateDir, 'current'))
+  const shared = ultimateLike(join(root, 'Code/ultimate'))
+  const resolveFor = (option: string, env: NodeJS.ProcessEnv = {}) => () =>
+    resolveClone({ option, env, userHome: root })
+
+  const refusal = new RegExp(
+    `^--ultimate names .*, a generation of the Fawkes app in ${stateDir}: .* Pass the shared Ultimate clone instead: --ultimate ${shared}\\.$`,
+  )
+  assert.throws(resolveFor(generation), { message: refusal })
+  // The link Fawkes keeps to the live generation, and a folder inside one, are the generation too.
+  assert.throws(resolveFor(join(stateDir, 'current')), { message: refusal })
+  assert.throws(resolveFor(join(generation, 'bin')), { message: /a generation of the Fawkes app/ })
+  assert.throws(() => resolveClone({ env: { ULTIMATE: generation }, userHome: root }), {
+    message: /^\$ULTIMATE names .*, a generation of the Fawkes app/,
+  })
+  assert.equal(resolveFor(shared)(), shared)
+})
 
 test('init writes the manifest, the link, update off and the trust, and a second run changes nothing', async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'fkinit-')))
@@ -39,6 +80,7 @@ test('init writes the manifest, the link, update off and the trust, and a second
     GIT_CONFIG_GLOBAL: '/dev/null',
   }
   execFileSync('git', ['init', '-q', project], { env })
+  const clone = standIn(root)
   const init = () =>
     spawnSync(process.execPath, [join(folder, 'init.ts'), '--ultimate', clone, '--port', '24747', project], {
       env,
