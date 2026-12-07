@@ -218,6 +218,23 @@ if [ -n "$report" ]; then
 	fi
 
 	echo
+	echo "Biggest build folders in every project's worktrees (.build, target, node_modules), up to 15:"
+	for worktree in "$home"/.ultimate/projects/*/worktrees/*/; do
+		[ -d "$worktree" ] || continue
+		find "$worktree" -maxdepth 4 -type d \( -name .build -o -name target -o -name node_modules \) -prune -print 2>/dev/null
+	done | while IFS= read -r folder; do
+		printf '%s\t%s\n' "$(kilobytes "$folder")" "$folder"
+	done | sort -t "$(printf '\t')" -k1,1nr | head -15 >"$freed"
+	if [ -s "$freed" ]; then
+		while IFS="$(printf '\t')" read -r kb folder; do
+			printf '  %6s  %s\n' "$(human "$kb")" "$folder"
+		done <"$freed"
+	else
+		echo "  none"
+	fi
+	: >"$freed"
+
+	echo
 	echo "Fawkes generations against each manifest's keep (prune removes the ones past it):"
 	for manifest in "$home"/.fawkes/*.toml; do
 		[ -f "$manifest" ] || continue

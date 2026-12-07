@@ -48,7 +48,9 @@ smaller): agents reading `df -h` have overstated a shortage. The script prints d
 
 4. **If that was not enough, report the rest.** `free-disk.sh --report` prints the same report, then the sizes of
    the big items outside Fawkes' work that have filled this disk before, the `$TMPDIR/tmp.*` folders by age (and
-   the largest ones older than a day that no process has open), each Fawkes app's generations against its
+   the largest ones older than a day that no process has open), the biggest build folders (`.build`, `target`,
+   `node_modules`) in every project's worktrees, so "what used the space?" takes one call, each Fawkes app's
+   generations against its
    manifest's `keep`, and `docker system df`. It deletes nothing and takes no `--clean` or `--skip`. Below 10 GB
    free, delete what the standing order allows (below), then give Ashley the rest of the lines and ask.
 
