@@ -235,7 +235,8 @@ if [ -n "$report" ]; then
 	: >"$freed"
 
 	echo
-	echo "Fawkes generations against each manifest's keep (prune removes the ones past it):"
+	echo "Fawkes generations against each manifest's keep (prune removes the ones past it; sizes by du, and"
+	echo "generations share copy-on-write clones of node_modules, so prune frees far less than this):"
 	for manifest in "$home"/.fawkes/*.toml; do
 		[ -f "$manifest" ] || continue
 		name=$(basename "$manifest" .toml)
