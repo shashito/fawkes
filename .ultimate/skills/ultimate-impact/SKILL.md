@@ -14,11 +14,13 @@ here must change.
 
 The range is `<old>..<new>` in the Ultimate clone (`~/Code/ultimate`):
 
-- **After an upgrade:** `<old>` is the generation a host ran before and `<new>` the one it runs now (`fawkes history
-  --manifest <name> --json`, the two newest generations' `commit`).
-- **Before an upgrade, or when `origin/main` moves:** `<old>` is the oldest commit any host runs (`fawkes status
-  --manifest <name> --json` for each manifest in `~/.fawkes`, then the current generation's commit), and `<new>`
-  is `origin/main`.
+- **After an upgrade:** `<old>` is the generation a host ran before and `<new>` the one it runs now: the `fawkes`
+  tool's `history` with the host's app name as `manifest` (`{action: 'history', manifest: '<name>'}`), the `commit`
+  of the two newest generations that went live.
+- **Before an upgrade, or when `origin/main` moves:** `<old>` is the oldest commit any host runs, and `<new>` is
+  `origin/main`. The `fawkes` tool's `fleet` lists every app with its generation's 8-character commit in one call;
+  `git merge-base --octopus <commits>` in the clone is the commit they all have, so its range covers every host. An
+  app whose daemon did not answer shows no commit: read it with `history` and `manifest`, or name it as unchecked.
 
 Run `git fetch` in the clone first. Read only: never check out, merge or reset anything in the clone.
 

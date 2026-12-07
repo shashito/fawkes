@@ -340,10 +340,10 @@ export function failureTask(instructions: string | true, host: HostFacts, failur
   const what =
     instructions === true
       ? [
-          "Investigate it now. Find the root cause with evidence: the facts below, `fawkes history`, the daemon's events",
-          '(`fawkes log --manifest <manifest> --json`) and the Ultimate commits the generation brought. Say whether it lies',
-          'in Ultimate core, an extension or Fawkes, and check the other hosts on the same commit (`fawkes status',
-          '--manifest <manifest> --json` for each manifest in `~/.fawkes`). Propose the fix as a branch prompt, and change',
+          "Investigate it now. Find the root cause with evidence: the facts below, the host's history and events (the",
+          "`fawkes` tool's `history` and `log` with the host's app as `manifest`) and the Ultimate commits the generation",
+          'brought. Say whether it lies in Ultimate core, an extension or Fawkes, and check the other hosts on the same',
+          "commit (the `fawkes` tool's `fleet` shows each host's commit). Propose the fix as a branch prompt, and change",
           "nothing without the user's go.",
         ].join(' ')
       : instructions
