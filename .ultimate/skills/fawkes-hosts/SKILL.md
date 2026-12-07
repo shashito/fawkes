@@ -33,6 +33,11 @@ rollout in the background and prints its status file. A host that no daemon answ
 step running, refuses the whole rollout before anything moves; its line says what to run (`fawkes wait --manifest
 <name>`), or leave it out with `--hosts`.
 
+The background rollout holds the Mac awake (`caffeinate -i -s`) until it ends, but that hold, and the daemon's
+own from switch to confirm, works only on AC power. On battery, the plan and the rollout print `warning: this Mac
+runs on battery and may sleep through a host's confirm deadline`, and go on: a sleep past the deadline rolls that
+host back. Tell the user to plug in, or wait until the Mac is on AC.
+
 **The precheck** runs before any host moves: the clone lends a throwaway worktree of the commit (`git worktree add`;
 nothing else in the clone changes), the command runs in it with `$ULTIMATE` set to that worktree and `$REF` to the
 ref, and the worktree is removed whatever the outcome. The default, `~/Code/ultimate-extensions/fleet/precheck`,

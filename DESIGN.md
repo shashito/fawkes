@@ -206,7 +206,8 @@ of the `state_dir` and keeps `stage`, the one step that writes a gigabyte, off a
    holds a sleep assertion from the step `switching` until the switch is confirmed, rolled back or fails (a
    `caffeinate -i -s -w <daemon pid>` it starts and kills, which ends with the daemon if it dies), so idle sleep
    cannot pass the deadline; a `caffeinate` that cannot start is logged as an `error` event and the switch goes on.
-   Closing the lid or a forced sleep still sleeps the machine: confirm before closing the lid, or give a longer
+   The assertion prevents idle sleep only on AC power: on battery macOS's maintenance sleeps ignore it, and the
+   machine can still sleep through the deadline. Closing the lid or a forced sleep still sleeps the machine: confirm before closing the lid, or give a longer
    `--deadline`. The intent is on disk before any process of the target exists, so a daemon that dies from here on
    rolls the switch back at its next start. If the target cannot be started, the switch is rolled back at once
    (below).

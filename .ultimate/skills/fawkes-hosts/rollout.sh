@@ -22,9 +22,13 @@
 # which every host loads live and the precheck would check in place of the ref, refuse the rollout as their own cause.
 # --no-precheck skips both.
 #
+# On battery (`pmset -g batt`), a warning line says the Mac may sleep through a host's confirm deadline: macOS's
+# maintenance sleeps ignore the sleep assertions then, so a host can roll back; plug it in. The rollout goes on.
+#
 # Otherwise the rollout goes on in the background, in a session of its own, so
 # that the switch of the caller's own host, which stops that app's whole process group, does not end it; the command
-# prints its status file and returns. The rollout rewrites that file every few seconds: its first line is
+# prints its status file and returns. It holds the Mac awake while it runs (`caffeinate -i -s -w`, killed by pid when
+# it ends), so idle sleep cannot pass a deadline between two hosts' switches. The rollout rewrites that file every few seconds: its first line is
 # `state: running`, `done` or `failed`, then one line per host (before → after, the outcome, how long it took), and
 # its last line is the next command.
 #
@@ -174,7 +178,16 @@ roll() {
 	polling="sleep 30; cat $out/status"
 	state=running
 	# A rollout that stops for any other reason (a missing tool, a kill) says so, instead of running forever.
-	trap 'if [ "$state" = running ]; then render failed "the rollout stopped before it ended ($out/roll.log may say why); \`fawkes status --all\` shows where the hosts are, and the same command again goes on: $(cat "$out/command")"; fi' EXIT
+	# Idle sleep past a host's confirm deadline rolls that host back: hold the Mac awake for the whole rollout. The
+	# daemon's own hold covers only its switch; this one also ends with this process if it dies.
+	awake=
+	if command -v caffeinate >/dev/null 2>&1; then
+		caffeinate -i -s -w $$ &
+		awake=$!
+	fi
+	trap 'if [ "$state" = running ]; then render failed "the rollout stopped before it ended ($out/roll.log may say why); \`fawkes status --all\` shows where the hosts are, and the same command again goes on: $(cat "$out/command")"; fi
+		# The hold may have ended already; nothing is left to stop then.
+		if [ -n "$awake" ]; then kill "$awake" 2>/dev/null || true; fi' EXIT
 	trap 'exit 1' HUP TERM
 	printf 'rollout of %s (%s) by pid %s, files in %s\n' "$ref" "$(short "$target")" "$$" "$out" >"$out/about"
 	count=0
@@ -438,6 +451,10 @@ while [ $# -ge 2 ]; do
 	shift 2
 done
 echo "order:$names${first:+ (canary ${first%% *})}${last:+ (self ${last%% *})}"
+# On battery, macOS's maintenance sleeps ignore the sleep assertions (caffeinate's -s holds only on AC power).
+if command -v pmset >/dev/null 2>&1 && pmset -g batt 2>/dev/null | grep -q "'Battery Power'"; then
+	echo "warning: this Mac runs on battery and may sleep through a host's confirm deadline, which rolls it back; plug it in first"
+fi
 if [ "$plan" = yes ]; then
 	if [ -z "$precheck" ]; then
 		echo "precheck: none (--no-precheck)"
