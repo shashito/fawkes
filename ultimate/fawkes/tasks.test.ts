@@ -456,7 +456,21 @@ test('the disk-low message names the volume, the space and the rules, and its fa
     text,
     /^Fawkes: the disk is low on ultimate: 9\.2 GB free of 245\.0 GB \(the volume of \/Users\/a\/\.fawkes\/ultimate\)\. Upgrades are refused below 10\.0 GB \(the manifest's min_free\)\./,
   )
-  assert.match(text, /delete nothing without their go/)
+  // The user's standing order: four things go without asking below 10 GB, measured in GB; everything else gets a card.
+  assert.match(text, /^- Measure with `df -H` \(GB, as Fawkes reports it\)/m)
+  assert.match(text, /`~\/Code\/fawkes\/\.ultimate\/skills\/free-disk\/free-disk\.sh --report`/)
+  assert.match(text, /^- Below 10 GB free, delete these without asking/m)
+  const allowed = [
+    'vm_bundles',
+    'claude-code-vm',
+    '`docker image prune -a`, then `colima ssh -- sudo fstrim -a`',
+    '`uv cache clean`',
+    '`$TMPDIR/tmp.*` folders older than a day that no process has open',
+  ]
+  for (const each of allowed) assert.ok(text.includes(each), each)
+  assert.match(text, /tell the user what you freed, with sizes/)
+  assert.match(text, /^- Everything else .* goes to the user on a card with sizes; delete it only with their go\.$/m)
+  assert.doesNotMatch(text, /delete nothing/)
   assert.match(text, /- Host: ultimate, manifest \/m\/fawkes\.toml/)
   assert.match(text, /- Free: 9200000000 bytes of 245000000000/)
   assert.match(text, /asks again only after the disk has had 15\.0 GB free\.$/)

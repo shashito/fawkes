@@ -415,7 +415,8 @@ export function giveUpText(facts: HostFacts & { name: string; path: string; erro
 /**
  * The coordinator's message when the disk runs low. From `min_free` + 1 GB up it is one line that asks for nothing: the
  * host, the free space, that upgrades still run and when Fawkes tells again. Below that (`diskShort`) it asks to find
- * what takes the space and tell the user, with the facts.
+ * what takes the space and free what the user's standing order allows without asking (the four items of
+ * `~/.ultimate/AGENTS.md`, below 10 GB free), with the facts; everything else goes to the user.
  */
 export function diskLowText(facts: HostFacts & { disk: Disk; stateDir: string }) {
   const { host, manifest, disk, stateDir } = facts
@@ -423,7 +424,11 @@ export function diskLowText(facts: HostFacts & { disk: Disk; stateDir: string })
   if (!diskShort(disk))
     return `Fawkes: the disk on ${host} is getting low: ${diskText(disk)}. Upgrades still run (they are refused below ${refused}, the manifest's min_free). No action is needed; Fawkes tells you again if it drops below ${gigabytes(disk.min_free + SHORT_MARGIN)}.`
   return [
-    `Fawkes: the disk is low on ${host}: ${diskText(disk)} (the volume of ${stateDir}). Upgrades are refused below ${refused} (the manifest's min_free). Find what takes the space (large files in $TMPDIR, caches, build folders, old worktrees) and tell the user what you found; delete nothing without their go.`,
+    `Fawkes: the disk is low on ${host}: ${diskText(disk)} (the volume of ${stateDir}). Upgrades are refused below ${refused} (the manifest's min_free). Find what takes the space and free it as the user's standing order allows:`,
+    '',
+    '- Measure with `df -H` (GB, as Fawkes reports it), never `df -h` (GiB), and survey with `~/Code/fawkes/.ultimate/skills/free-disk/free-disk.sh --report` (the free-disk skill).',
+    "- Below 10 GB free, delete these without asking (the user's standing order of Dec 6, in ~/.ultimate/AGENTS.md): the Claude app's VM (`~/Library/Application Support/Claude/vm_bundles` or `claude-code-vm`), unused Docker images (`docker image prune -a`, then `colima ssh -- sudo fstrim -a`), the uv cache (`uv cache clean`), and `$TMPDIR/tmp.*` folders older than a day that no process has open (`lsof +D`). Then tell the user what you freed, with sizes.",
+    '- Everything else (caches, build folders, old worktrees, simulators, Fawkes generations) goes to the user on a card with sizes; delete it only with their go.',
     '',
     'Facts:',
     `- Host: ${host}, manifest ${manifest}`,

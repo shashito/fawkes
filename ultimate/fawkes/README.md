@@ -329,8 +329,11 @@ first host to run them: an upgrade or failure from before it is the state the ex
   exclusive create naming its manifest, written before the delivery since a full disk may take no write after it) tells
   the coordinator's @ultimate. With 1 GB or more above `min_free` the message is one line that asks for nothing: the
   host, the free space, that upgrades still run (they are refused below `min_free`) and that Fawkes tells again below
-  `min_free` + 1 GB. Below that line it asks to find what takes the space and report it, deleting nothing without the
-  user's go, with the facts. An episode that starts below the line sends only that; one that started quiet and later
+  `min_free` + 1 GB. Below that line it asks to find what takes the space, with the facts: measure with `df -H`, survey with
+  `free-disk.sh --report` (the Fawkes repository's `free-disk` skill), delete without asking what the user's standing
+  order in `~/.ultimate/AGENTS.md` allows below 10 GB free (the Claude app's VM, unused Docker images, the uv cache,
+  `$TMPDIR/tmp.*` folders older than a day that no process has open) and report what it freed, and bring everything
+  else to the user on a card. An episode that starts below the line sends only that; one that started quiet and later
   drops below it sends it once, under a second exclusive claim, `disk-short`, taken by whichever host sees it first. A
   delivery that fails removes the file it claimed, so the next tick retries. Once the claimer's own daemon says the
   disk is not low and it has `min_free` + 5 GB free (2 GB above the daemon's recovery line, so a disk that temporary
