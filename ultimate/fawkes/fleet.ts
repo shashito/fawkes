@@ -1,37 +1,96 @@
 /**
- * `fawkes status --all --json`: the supervisor and every app of the Fawkes home, for the `fawkes` tool's `fleet` action.
- * The binary puts the view together (`run_status_all` in `src/main.rs`); this reads its one JSON document and says it
- * in a line per app, as `render_fleet` in `src/render.rs` does for a terminal. The status carries no commit, so the
- * commit each app runs comes from its own daemon's `history`, asked over the `socket` its status names.
+ * The `fawkes` tool's views of other apps, through the binary's `--json` output. `fleet` is `fawkes status --all --json`:
+ * the supervisor and every app of the Fawkes home. The binary puts the view together (`run_status_all` in
+ * `src/main.rs`); this reads its one JSON document and says it in a line per app, as `render_fleet` in `src/render.rs`
+ * does for a terminal. The status carries no commit, so the commit each app runs comes from its own daemon's `history`,
+ * asked over the `socket` its status names. `appQuery` is one app's `status`, `history` or `log`, named as
+ * `fawkes --manifest` names it.
  */
 import { execFile } from 'node:child_process'
 import { request } from './client.ts'
 import { diskText } from './facts.ts'
-import type { Disk, FleetApp, FleetView, History, Status } from './types.ts'
+import type { Disk, FawkesEvent, FleetApp, FleetView, History, Status } from './types.ts'
+
+/**
+ * Run `bin ...args` with `--json` among them; its one JSON document, or an error with Fawkes's own message (under
+ * `--json` a failure is one error object, `{ code, message }`). `valid` says whether the document is the expected kind.
+ */
+function fawkesJson<T>(
+  bin: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  timeout: number,
+  valid: (answer: T) => boolean,
+): Promise<T> {
+  const command = `${bin} ${args.filter((arg) => arg !== '--json').join(' ')}`
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { env, timeout }, (error, stdout) => {
+      let answer: unknown
+      try {
+        answer = JSON.parse(stdout)
+      } catch {
+        return reject(new Error(`${command} answered no JSON${error ? `: ${error.message}` : ''}`))
+      }
+      if (error) return reject(new Error((answer as { message?: string } | null)?.message ?? error.message))
+      if (!valid(answer as T)) return reject(new Error(`${command} answered an unexpected document`))
+      resolve(answer as T)
+    })
+  })
+}
+
+/** The environment without `FAWKES_SOCKET` and `FAWKES_MANIFEST`, which name the host's own daemon. */
+function withoutOwnDaemon(env: NodeJS.ProcessEnv) {
+  const other = { ...env }
+  delete other.FAWKES_SOCKET
+  delete other.FAWKES_MANIFEST
+  return other
+}
 
 /**
  * Run `bin status --all --json`; its view, or an error with its message. A host's process inherits `FAWKES_SOCKET` and
  * `FAWKES_MANIFEST`, which name its own daemon; `--all` takes the whole Fawkes home instead, so neither is passed on.
  */
 export function fleet(bin: string, env: NodeJS.ProcessEnv = process.env, timeout = 30_000): Promise<FleetView> {
-  const own = { ...env }
-  delete own.FAWKES_SOCKET
-  delete own.FAWKES_MANIFEST
-  return new Promise((resolve, reject) => {
-    execFile(bin, ['status', '--all', '--json'], { env: own, timeout }, (error, stdout) => {
-      let answer: unknown
-      try {
-        answer = JSON.parse(stdout)
-      } catch {
-        return reject(new Error(`${bin} status --all answered no JSON${error ? `: ${error.message}` : ''}`))
-      }
-      // Under `--json` a failure is one error object, `{ code, message }`.
-      if (error) return reject(new Error((answer as { message?: string }).message ?? error.message))
-      const view = answer as FleetView
-      if (!Array.isArray(view?.apps)) return reject(new Error(`${bin} status --all answered no apps`))
-      resolve(view)
-    })
-  })
+  return fawkesJson<FleetView>(bin, ['status', '--all', '--json'], withoutOwnDaemon(env), timeout, (view) =>
+    Array.isArray(view?.apps),
+  )
+}
+
+/** One app's `status`, `history` or `log` (the newest `limit` events, or those after `since`), as the tool asks. */
+export type AppQuery = { command: 'status' } | { command: 'history' } | { command: 'log'; limit?: number; since?: number }
+
+export type AppAnswer<Q extends AppQuery> = Q extends { command: 'status' }
+  ? Status
+  : Q extends { command: 'history' }
+    ? History
+    : { events: FawkesEvent[] }
+
+/**
+ * Run `bin --manifest=<manifest> <command> --json`: `manifest` is an app name in the Fawkes home or a manifest's path,
+ * as `--manifest` takes it, and then the host's own `FAWKES_SOCKET` and `FAWKES_MANIFEST` are not passed on. Without
+ * it the binary finds the host's own daemon through them. Resolves the document as the client types read it.
+ */
+export function appQuery<Q extends AppQuery>(
+  bin: string,
+  manifest: string | undefined,
+  query: Q,
+  env: NodeJS.ProcessEnv = process.env,
+  timeout = 30_000,
+): Promise<AppAnswer<Q>> {
+  const args = manifest === undefined ? [] : [`--manifest=${manifest}`]
+  args.push(query.command)
+  if (query.command === 'log') {
+    if (query.limit !== undefined) args.push(`--limit=${query.limit}`)
+    if (query.since !== undefined) args.push(`--since=${query.since}`)
+  }
+  args.push('--json')
+  const valid = (answer: AppAnswer<Q>) => {
+    const document = answer as Partial<Status & History & { events: unknown }> | null
+    if (query.command === 'status') return typeof document?.name === 'string' && typeof document.process === 'object'
+    if (query.command === 'history') return Array.isArray(document?.generations)
+    return Array.isArray(document?.events)
+  }
+  return fawkesJson(bin, args, manifest === undefined ? env : withoutOwnDaemon(env), timeout, valid)
 }
 
 /**

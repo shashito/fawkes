@@ -396,9 +396,21 @@ function cloneOnPath(path: string | undefined) {
 }
 
 /**
+ * The state directory of the Fawkes app whose generation holds `path` (`<state_dir>/generations/g<N>/…`), or undefined
+ * when `path` is in none. `path` is a real path, so `<state_dir>/current` counts as the generation it links to.
+ */
+export function generationOwner(path: string) {
+  const parts = path.split('/')
+  for (let index = parts.length - 2; index > 0; index--)
+    if (parts[index] === 'generations' && /^g\d+$/.test(parts[index + 1])) return parts.slice(0, index).join('/') || '/'
+  return undefined
+}
+
+/**
  * The Ultimate clone to set up for: `--ultimate`, else `$ULTIMATE`, else the clone behind `ultimate` on PATH, else
  * `<userHome>/Code/ultimate`. The first that names something is the one: if it is not a clone, that is an error, never
- * a reason to try the next.
+ * a reason to try the next. A Fawkes generation is refused: it becomes the manifest's `repo`, which Fawkes stages
+ * from, but it is a worktree of the clone at one commit that never moves, and a prune removes it.
  */
 export function resolveClone({ option, env, userHome }: { option?: string; env: NodeJS.ProcessEnv; userHome: string }) {
   const onPath = cloneOnPath(env.PATH)
@@ -410,6 +422,11 @@ export function resolveClone({ option, env, userHome }: { option?: string; env: 
         ? ['the ultimate on PATH', onPath]
         : ['the default location', join(userHome, 'Code/ultimate')]
   const clone = resolve(path)
+  const owner = generationOwner(existsSync(clone) ? realpathSync(clone) : clone)
+  if (owner)
+    throw new Error(
+      `${from} names ${clone}, a generation of the Fawkes app in ${owner}: a worktree of the clone at one commit, which Fawkes removes when it prunes. Pass the shared Ultimate clone instead: --ultimate ${join(userHome, 'Code/ultimate')}.`,
+    )
   if (!existsSync(join(clone, 'bin/ultimate.ts')) || !existsSync(join(clone, 'node_modules')))
     throw new Error(
       `${from} names ${clone}, which is not an Ultimate clone with node_modules (bin/ultimate.ts and node_modules are expected). Pass the clone with --ultimate <clone>.`,

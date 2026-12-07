@@ -340,10 +340,10 @@ export function failureTask(instructions: string | true, host: HostFacts, failur
   const what =
     instructions === true
       ? [
-          "Investigate it now. Find the root cause with evidence: the facts below, `fawkes history`, the daemon's events",
-          '(`fawkes log --manifest <manifest> --json`) and the Ultimate commits the generation brought. Say whether it lies',
-          'in Ultimate core, an extension or Fawkes, and check the other hosts on the same commit (`fawkes status',
-          '--manifest <manifest> --json` for each manifest in `~/.fawkes`). Propose the fix as a branch prompt, and change',
+          "Investigate it now. Find the root cause with evidence: the facts below, the host's history and events (the",
+          "`fawkes` tool's `history` and `log` with the host's app as `manifest`) and the Ultimate commits the generation",
+          'brought. Say whether it lies in Ultimate core, an extension or Fawkes, and check the other hosts on the same',
+          "commit (the `fawkes` tool's `fleet` shows each host's commit). Propose the fix as a branch prompt, and change",
           "nothing without the user's go.",
         ].join(' ')
       : instructions
@@ -415,7 +415,8 @@ export function giveUpText(facts: HostFacts & { name: string; path: string; erro
 /**
  * The coordinator's message when the disk runs low. From `min_free` + 1 GB up it is one line that asks for nothing: the
  * host, the free space, that upgrades still run and when Fawkes tells again. Below that (`diskShort`) it asks to find
- * what takes the space and tell the user, with the facts.
+ * what takes the space and free what the user's standing order allows without asking (the four items of
+ * `~/.ultimate/AGENTS.md`, below 10 GB free), with the facts; everything else goes to the user.
  */
 export function diskLowText(facts: HostFacts & { disk: Disk; stateDir: string }) {
   const { host, manifest, disk, stateDir } = facts
@@ -423,7 +424,11 @@ export function diskLowText(facts: HostFacts & { disk: Disk; stateDir: string })
   if (!diskShort(disk))
     return `Fawkes: the disk on ${host} is getting low: ${diskText(disk)}. Upgrades still run (they are refused below ${refused}, the manifest's min_free). No action is needed; Fawkes tells you again if it drops below ${gigabytes(disk.min_free + SHORT_MARGIN)}.`
   return [
-    `Fawkes: the disk is low on ${host}: ${diskText(disk)} (the volume of ${stateDir}). Upgrades are refused below ${refused} (the manifest's min_free). Find what takes the space (large files in $TMPDIR, caches, build folders, old worktrees) and tell the user what you found; delete nothing without their go.`,
+    `Fawkes: the disk is low on ${host}: ${diskText(disk)} (the volume of ${stateDir}). Upgrades are refused below ${refused} (the manifest's min_free). Find what takes the space and free it as the user's standing order allows:`,
+    '',
+    '- Measure with `df -H` (GB, as Fawkes reports it), never `df -h` (GiB), and survey with `~/Code/fawkes/.ultimate/skills/free-disk/free-disk.sh --report` (the free-disk skill).',
+    "- Below 10 GB free, delete these without asking (the user's standing order of Dec 6, in ~/.ultimate/AGENTS.md): the Claude app's VM (`~/Library/Application Support/Claude/vm_bundles` or `claude-code-vm`), unused Docker images (`docker image prune -a`, then `colima ssh -- sudo fstrim -a`), the uv cache (`uv cache clean`), and `$TMPDIR/tmp.*` folders older than a day that no process has open (`lsof +D`). Then tell the user what you freed, with sizes.",
+    '- Everything else (caches, build folders, old worktrees, simulators, Fawkes generations) goes to the user on a card with sizes; delete it only with their go.',
     '',
     'Facts:',
     `- Host: ${host}, manifest ${manifest}`,

@@ -8,8 +8,8 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { describeFleet, fleet, fleetCommits } from './fleet.ts'
-import type { FleetView, Status } from './types.ts'
+import { appQuery, describeFleet, fleet, fleetCommits } from './fleet.ts'
+import type { FleetView, History, Status } from './types.ts'
 
 /** A binary that records its arguments and environment, prints `stdout` and exits `code`. */
 function fakeFawkes(dir: string, stdout: string, code = 0) {
@@ -77,6 +77,41 @@ test('fleet runs status --all --json without the host socket and reads the view 
   const usage = { code: 'usage', message: '`fawkes status --all` takes the supervisor and every app' }
   await assert.rejects(fleet(fakeFawkes(dir, JSON.stringify(usage), 2), env), { message: usage.message })
   await assert.rejects(fleet(fakeFawkes(dir, 'thread main panicked', 101), env), /answered no JSON/)
+})
+
+test('the tool reads one app as fawkes --manifest <app> <command> --json prints it', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'fawkes-app-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const env = { PATH: process.env.PATH, FAWKES_SOCKET: '/f/run/fawkes.sock', FAWKES_MANIFEST: '/f/fawkes.toml', FAWKES_HOME: '/f' }
+  const args = () => readFileSync(join(dir, 'args'), 'utf8').trim().split('\n')
+  const seen = () => readFileSync(join(dir, 'env'), 'utf8')
+
+  // Another app: named with --manifest, without the host's own daemon in the environment.
+  const xana = status({ name: 'xana' })
+  assert.deepEqual(await appQuery(fakeFawkes(dir, JSON.stringify(xana)), 'xana', { command: 'status' }, env), xana)
+  assert.deepEqual(args(), ['--manifest=xana', 'status', '--json'])
+  assert.doesNotMatch(seen(), /^FAWKES_(SOCKET|MANIFEST)=/m)
+
+  const history: History = { generations: [], failed_install_tail: null }
+  assert.deepEqual(await appQuery(fakeFawkes(dir, JSON.stringify(history)), '/f/xana.toml', { command: 'history' }, env), history)
+  assert.deepEqual(args(), ['--manifest=/f/xana.toml', 'history', '--json'])
+
+  // This host: no --manifest, so the binary finds its daemon through FAWKES_SOCKET.
+  const events = { events: [{ seq: 4, at: 't', kind: 'confirmed', generation: 'g6', message: 'g6 confirmed' }] }
+  const query = { command: 'log', limit: 5, since: 3 } as const
+  assert.deepEqual(await appQuery(fakeFawkes(dir, JSON.stringify(events)), undefined, query, env), events)
+  assert.deepEqual(args(), ['log', '--limit=5', '--since=3', '--json'])
+  assert.match(seen(), /^FAWKES_SOCKET=\/f\/run\/fawkes\.sock$/m)
+
+  // Fawkes's error object is the error; a document of another kind is refused.
+  const unknown = { code: 'usage', message: 'no manifest named nope in /f' }
+  await assert.rejects(appQuery(fakeFawkes(dir, JSON.stringify(unknown), 2), 'nope', { command: 'log' }, env), {
+    message: unknown.message,
+  })
+  await assert.rejects(
+    appQuery(fakeFawkes(dir, JSON.stringify(history)), 'xana', { command: 'log' }, env),
+    /--manifest=xana log answered an unexpected document$/,
+  )
 })
 
 test('the fleet says the free disk of each volume, and the commit each app runs from its daemon history', async (t) => {

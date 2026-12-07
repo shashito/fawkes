@@ -38,7 +38,10 @@ Run again, it changes nothing. Exit codes: 0 done, 1 failed or refused, 2 usage.
 Ultimate decides where a project's home is, whose trust a worktree shares and how settings are saved, so `init.ts`
 loads those helpers from the clone at run time. The clone is `--ultimate`, else `$ULTIMATE`, else the clone behind
 `ultimate` on `PATH` (a link to `<clone>/bin/ultimate.ts`, or a pnpm shim naming it), else `~/Code/ultimate`: the first
-that names something is used, and it must have `bin/ultimate.ts` and `node_modules`. `FAWKES_HOME` (default
+that names something is used, and it must have `bin/ultimate.ts` and `node_modules`. A Fawkes generation is refused
+(`<state_dir>/generations/g<N>/code`, a folder in it, or the `current` link to it), with a message that names
+`~/Code/ultimate`: it would become the manifest's `repo`, which Fawkes stages from, yet it is a worktree of the clone at
+one commit that a prune removes. `FAWKES_HOME` (default
 `$HOME/.fawkes`, where `fawkes` looks) and `ULTIMATE_USER_HOME` (default: the home directory) move the Fawkes home and
 the user's `.ultimate/`.
 
@@ -90,8 +93,9 @@ but run with a home of their own, so they never confirm, upgrade or roll back th
 - **Test** (`FAWKES_PHASE=test`): the test run gets a copy of the storage (the `test_copy` hook, below), but `~`, `~/.ultimate` and the
   project are the real ones. So the run is set up like an Ultimate preview, with the helpers of the generation under
   test (`extensions/instance/server.ts`): a private user home inside the copy (`~/.ultimate` copied, the rest linked
-  back), a git guard that never pushes and moves only the preview's own branches, and `ULTIMATE_INSTANCE_OWNER`,
-  which turns off what previews skip. The preview's branch and checkouts are removed after the run.
+  back), on an Ultimate with 31681d0d or later a private `~/.pi/agent` in it (`PI_CODING_AGENT_DIR`: Pi's `models.json`
+  and `settings.json` copied, every other entry, logins included, linked back), a git guard that never pushes and
+  moves only the preview's own branches, and `ULTIMATE_INSTANCE_OWNER`, which turns off what previews skip. The preview's branch and checkouts are removed after the run.
   On an Ultimate with `seedUserHome` (99960bb3 and later) the private user home copies `~/.ultimate/extensions`
   without their `node_modules` (it skips `.git` and `node_modules` and dereferences links). So in the test run a user
   extension with npm dependencies of its own fails to load, while live it
@@ -266,10 +270,14 @@ so the prompt stays cached, and the `fawkes` tool: `status` (the generations, ho
 `FAWKES_MANIFEST`: the supervisor, the free disk once per volume (`disk: 11.5 GB free of 245.0 GB, low`, with the apps'
 names when there is more than one volume) and every app in the Fawkes home, one line each, this host's marked, with the
 8-character commit beside each generation, read from that daemon's `history` over its `status.socket` and left out when
-it does not answer within 5 seconds), or
-`upgrade {ref?}`. What needs an agent's attention (a pending confirm, a
-rollback of the last hour with its cause, a daemon that is too old, and a low disk) comes as a note with its next
-input, only when it changed since that conversation last heard, and once more when it no longer applies. A low disk
+it does not answer within 5 seconds), `history` (`fawkes history --json`), `log {limit?, since?}` (`fawkes log --json`,
+the newest 20 events by default), or `upgrade {ref?}`. With `manifest` (an app name in the Fawkes home, as `fleet`
+lists it, or a manifest's path), `status`, `history` and `log` read that app instead: `fawkes --manifest=<app> <command>
+--json` without the host's `FAWKES_SOCKET` and `FAWKES_MANIFEST`, and the answer is that JSON document, checked to be
+the kind the client types read (`Status`, `History`, `{ events }`). Without it, `history` and `log` answer this host's
+document the same way. `fleet` and `upgrade` take no `manifest`, and `upgrade` acts only in the live generation.
+What needs an agent's attention (a pending confirm, a rollback of the last hour with its cause, a daemon that is too
+old, and a low disk) comes as a note with its next input, only when it changed since that conversation last heard, and once more when it no longer applies. A low disk
 is a sentence of its own after the others ("the disk is low: 9.2 GB free of 245.0 GB; upgrades are refused below
 10.0 GB (min_free)."), so it hides neither a pending confirm nor a rollback, and they do not hide it.
 
@@ -324,8 +332,11 @@ first host to run them: an upgrade or failure from before it is the state the ex
   exclusive create naming its manifest, written before the delivery since a full disk may take no write after it) tells
   the coordinator's @ultimate. With 1 GB or more above `min_free` the message is one line that asks for nothing: the
   host, the free space, that upgrades still run (they are refused below `min_free`) and that Fawkes tells again below
-  `min_free` + 1 GB. Below that line it asks to find what takes the space and report it, deleting nothing without the
-  user's go, with the facts. An episode that starts below the line sends only that; one that started quiet and later
+  `min_free` + 1 GB. Below that line it asks to find what takes the space, with the facts: measure with `df -H`, survey with
+  `free-disk.sh --report` (the Fawkes repository's `free-disk` skill), delete without asking what the user's standing
+  order in `~/.ultimate/AGENTS.md` allows below 10 GB free (the Claude app's VM, unused Docker images, the uv cache,
+  `$TMPDIR/tmp.*` folders older than a day that no process has open) and report what it freed, and bring everything
+  else to the user on a card. An episode that starts below the line sends only that; one that started quiet and later
   drops below it sends it once, under a second exclusive claim, `disk-short`, taken by whichever host sees it first. A
   delivery that fails removes the file it claimed, so the next tick retries. Once the claimer's own daemon says the
   disk is not low and it has `min_free` + 5 GB free (2 GB above the daemon's recovery line, so a disk that temporary
@@ -348,7 +359,7 @@ from fields), `release.test.ts` (versions, the redirect's tag and what the popov
 `fetchEvery` setting and the shared `FETCH_HEAD` gate, on a clone with a local bare `origin`), `tasks.test.ts` (the
 `afterUpgrade` and `autofix` settings, claims and locks, the install time, the reviewed tips on a real repository, the autofix
 decision, the texts and who owns an extension's folder), `fleet.test.ts` (the `fleet` action's call, its environment,
-its view, and its disk lines and commits from a history socket), `step.test.ts` (`projectProgress` from `step` alone), `view.test.ts` (what the status line and popover say, from the
+its view, and its disk lines and commits from a history socket, and one app's `status`, `history` and `log`), `step.test.ts` (`projectProgress` from `step` alone), `view.test.ts` (what the status line and popover say, from the
 state) and the rest, and type-checks the server facet and the web facet the checked Ultimate loads (`web.solid.tsx` with
 Solid, `web.tsx` before) against an Ultimate checkout: `$ULTIMATE`, else `ultimateCheck` in the repository's
 `.ultimate/settings.json` (a path, or `live` for the generation the reachable Fawkes daemon runs, falling back to

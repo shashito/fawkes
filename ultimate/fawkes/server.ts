@@ -4,7 +4,7 @@ import { access, mkdir, readFile, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { obj, oneOf, opt, str } from '@earendil-works/pi-schema'
+import { int, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import {
   defineDoc,
   defineExtension,
@@ -34,7 +34,8 @@ import {
   storageText,
 } from './facts.ts'
 import { cloneGitDir, fawkesSettings, fetchDue, fetchEvery, fetchRemote, lastFetch } from './fetch.ts'
-import { describeFleet, fleet, fleetCommits } from './fleet.ts'
+import { appQuery, describeFleet, fleet, fleetCommits } from './fleet.ts'
+import type { AppQuery } from './fleet.ts'
 import { deferRelease, releaseHold } from './hold.ts'
 import { extensionFolder, inspect, resolveClone, setupSteps } from './init.ts'
 import { parseVersion, reexecCommand, RELEASES, releaseText, tagOf, upgradeCommand } from './release.ts'
@@ -1024,22 +1025,37 @@ export default function fawkesExtension(host: ExtensionHost) {
         name: 'fawkes',
         replay: 'unsafe',
         description:
-          'Ultimate under the Fawkes supervisor. status: this generation, how the latest switch ended (a rollback with its cause), the others, recent events and an upgrade in progress. fleet: `fawkes status --all`, the supervisor, the free disk of each volume and every app on this machine, one line each (state, generation with its 8-character commit, pid, port, fawkes version, a switch under way, supervision). upgrade {ref?}: `fawkes upgrade` ref (default origin/main) in the background, which stages, tests and switches; the switch restarts this Ultimate and the new generation confirms itself, or is rolled back. After the restart, status says which.',
+          'Ultimate under the Fawkes supervisor. status: this generation, how the latest switch ended (a rollback with its cause), the others, recent events and an upgrade in progress. fleet: `fawkes status --all`, the supervisor, the free disk of each volume and every app on this machine, one line each (state, generation with its 8-character commit, pid, port, fawkes version, a switch under way, supervision). history: the generations with their state, commit, test, rollback cause and the tail of each app.log (`fawkes history --json`). log {limit?, since?}: the newest events (default 20), or those after event since (`fawkes log --json`). With manifest (an app name from fleet, or a manifest path), status, history and log read that app instead of this host, as `fawkes --manifest <app> … --json`; they answer that JSON document. upgrade {ref?}: `fawkes upgrade` ref (default origin/main) in the background, which stages, tests and switches; the switch restarts this Ultimate and the new generation confirms itself, or is rolled back. After the restart, status says which. Upgrade acts on this host only.',
         parameters: obj({
-          action: oneOf(['status', 'fleet', 'upgrade']),
+          action: oneOf(['status', 'fleet', 'history', 'log', 'upgrade']),
+          manifest: opt(
+            str({ description: 'For status, history and log: the app, by its name in fleet or its manifest path' }),
+          ),
+          limit: opt(int({ minimum: 0, description: 'For log: the newest N events; default 20, or all after since' })),
+          since: opt(int({ minimum: 0, description: 'For log: only the events after event N' })),
           ref: opt(str({ description: 'Git ref to upgrade to; default origin/main' })),
         }),
         async execute(args) {
           if (args.action === 'upgrade') {
+            if (args.manifest !== undefined) throw new Error('upgrade acts on this host only; leave out manifest')
             const ref = validRef(args.ref)
             upgrade(host, liveSocket(), ref)
             return text(`Upgrading to ${ref}; follow it with status.\n${describe(state(host))}`)
           }
+          const bin = process.env.FAWKES_BIN
           if (args.action === 'fleet') {
-            const bin = process.env.FAWKES_BIN
+            if (args.manifest !== undefined) throw new Error('fleet shows every app; leave out manifest')
             if (!bin) throw new Error('FAWKES_BIN is not set, though Fawkes sets it for every app it starts')
             const view = await fleet(bin)
             return text(describeFleet(view, s.status?.name, await fleetCommits(view)))
+          }
+          if (args.action === 'history' || args.action === 'log' || args.manifest !== undefined) {
+            if (!bin) throw new Error('FAWKES_BIN is not set, though Fawkes sets it for every app it starts')
+            const query: AppQuery =
+              args.action === 'log'
+                ? { command: 'log', limit: args.limit, since: args.since }
+                : { command: args.action === 'history' ? 'history' : 'status' }
+            return text(JSON.stringify(await appQuery(bin, args.manifest, query), null, 2))
           }
           await check(host, false).catch(() => undefined)
           return text(describe(state(host)))
