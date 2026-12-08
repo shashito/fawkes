@@ -97,7 +97,8 @@ if [ -z "$only" ]; then
 fi
 step clippy cargo clippy --all-targets -- -D warnings
 linux=x86_64-unknown-linux-gnu
-if rustc -vV | grep -qx "host: $linux"; then
+# Not grep -q: it may exit before rustc is done, and under pipefail rustc's SIGPIPE would fail the match.
+if rustc -vV | grep -x "host: $linux" >/dev/null; then
 	printf '%-8s skipped        (the host is %s: clippy covered it)\n' linux "$linux"
 elif [ ! -d "$(rustc --print sysroot)/lib/rustlib/$linux" ]; then
 	printf '%-8s skipped        (needs rustup target add %s)\n' linux "$linux"

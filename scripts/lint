@@ -14,7 +14,8 @@ cd "$(dirname "$0")/.."
 
 find . \( -name .git -o -name node_modules -o -path ./target -o -path ./dist -o -path ./examples/sample/sample-home \) \
 	-prune -o -type f -print | while IFS= read -r file; do
-	if head -n 1 "$file" | grep -Eq '^#!.*[/ ](ba|da|k)?sh( |$)'; then
+	# Not grep -q: it may exit before head is done, and under pipefail head's SIGPIPE would fail the match.
+	if head -n 1 "$file" | grep -E '^#!.*[/ ](ba|da|k)?sh( |$)' >/dev/null; then
 		printf '%s\n' "${file#./}"
 	fi
 done | tr '\n' '\0' | xargs -0 shellcheck
