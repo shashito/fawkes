@@ -403,3 +403,8 @@ files are a plain copy: Ultimate writes them by rename, so they are whole. Each 
 read-only file included. Exit 0 is success, 1 a failed
 step with the file and the reason on stderr, 2 a usage error. It needs `node:sqlite`, and the hooks are TypeScript run by the `node` Ultimate runs on, which needs Node 26
 (Ultimate's `engines`); Node 22.13 would need `--experimental-strip-types`.
+
+A Pi Durable schema bump is one-way: a generation that bumps it migrates the store the first time it opens it, and an
+older Ultimate refuses the migrated store. A normal rollback restores the snapshot taken before the migration, but
+`fawkes rollback --keep-storage` to a generation older than the bump keeps the migrated store, and that generation
+will not start.

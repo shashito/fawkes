@@ -64,7 +64,12 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    (`PENDING_CHAPTER`), and count a folder as a chapter by `CHAPTER_NAME`, a copy of Ultimate's own `NAME` rule.
    Compare `<new>`'s `lib/chapters.ts` with `storage.ts`: a changed name rule, `chapterFiles` naming other files,
    another chapters file or layout, a storage migration (a Pi Durable upgrade, a schema change), or a new file in
-   the home that holds state a rollback must restore each needs the hooks changed with it.
+   the home that holds state a rollback must restore each needs the hooks changed with it. A Pi Durable schema bump
+   is one-way: the new generation migrates the store the first time it opens it, and an older Ultimate refuses the
+   migrated store ("SQLite schema version … is newer than supported version …"). The test copy and the snapshot
+   taken before the switch cover a normal rollback, but not `fawkes rollback --keep-storage`: flag the bump and name
+   the generation it arrives in, since keeping the storage on any generation before it leaves a host that will not
+   start.
 7. **The pause extension's API** (`extensions/pause/api.ts`), which the hold wraps.
 8. **Discovery that init.ts and the menu bar app read:** `ultimate.lock` and `project.json` in the home, the home's
    name (`projectHome`), `trust.json`, `extensions.disable`, and the `update`, `status`, `tailscale` and `instance`
