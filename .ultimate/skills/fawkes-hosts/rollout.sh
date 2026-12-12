@@ -25,12 +25,14 @@
 # On battery (`pmset -g batt`), a warning line says the Mac may sleep through a host's confirm deadline: macOS's
 # maintenance sleeps ignore the sleep assertions then, so a host can roll back; plug it in. The rollout goes on.
 #
-# Otherwise the rollout goes on in the background, in a session of its own, so
-# that the switch of the caller's own host, which stops that app's whole process group, does not end it; the command
-# prints its status file and returns. It holds the Mac awake while it runs (`caffeinate -i -s -w`, killed by pid when
-# it ends), so idle sleep cannot pass a deadline between two hosts' switches. The rollout rewrites that file every few seconds: its first line is
-# `state: running`, `done` or `failed`, then one line per host (before → after, the outcome, how long it took), and
-# its last line is the next command.
+# Otherwise the rollout itself runs in a session of its own, so that the switch of the caller's own host, which stops
+# that app's whole process group, does not end it, and the command waits for it: it prints where its status file is,
+# returns once the rollout ended, and prints the file then, with one probe per host the rollout moved (the HTTP code
+# of its port, and the generation `fawkes status` says it runs). It exits 0 when every host confirmed, 1 otherwise.
+# Stopping the command does not stop the rollout; read its status file then. The rollout holds the Mac awake while it
+# runs (`caffeinate -i -s -w`, killed by pid when it ends), so idle sleep cannot pass a deadline between two hosts'
+# switches. It rewrites that file every few seconds: its first line is `state: running`, `done` or `failed`, then one
+# line per host (before → after, the outcome, how long it took), and its last line is the next command.
 #
 # Each host runs `fawkes --json upgrade --manifest <name> <commit>` (stage, test, switch), then `fawkes --json wait
 # --manifest <name> <gen>` until the generation is confirmed or rolled back, each in the background, polled every
@@ -38,7 +40,7 @@
 # of the generation's log to the status file; the hosts before it stay on the new commit.
 #
 # It reads the clone with git rev-parse and lends the precheck's worktree from it: it never fetches, merges, pulls
-# or checks out there. Needs fawkes, git, jq, and setsid or perl.
+# or checks out there. Needs fawkes, git, jq, curl, and setsid or perl.
 
 set -eu
 
@@ -175,8 +177,10 @@ failure() {
 roll() {
 	out=$1 ref=$2 target=$3
 	shift 3
-	polling="sleep 30; cat $out/status"
+	polling="none while it runs: the command that started it returns when it ends; until then \`cat $out/status\` shows where it is"
 	state=running
+	# The waiting command watches this pid, so a rollout that dies without its exit trap is not waited on forever.
+	echo "$$" >"$out/pid"
 	# A rollout that stops for any other reason (a missing tool, a kill) says so, instead of running forever.
 	# Idle sleep past a host's confirm deadline rolls that host back: hold the Mac awake for the whole rollout. The
 	# daemon's own hold covers only its switch; this one also ends with this process if it dies.
@@ -197,6 +201,7 @@ roll() {
 		count=$((count + 1))
 		index=$(printf '%02d' "$count")
 		started=$(date +%s)
+		echo "$name" >>"$out/moved"
 		if follow upgrade fk --json upgrade --manifest "$name" "$target"; then
 			gen=$(jq -r '.generation // empty' "$out/$name.upgrade.json")
 			if follow wait fk --json wait --manifest "$name" "$gen"; then
@@ -340,7 +345,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ -n "$ref" ] || usage
-for tool in fawkes git jq; do
+for tool in fawkes git jq curl; do
 	command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH"
 done
 clone=$(cd "$repo" 2>/dev/null && pwd -P) || die "$repo is not a directory; --repo names the Ultimate clone"
@@ -482,7 +487,7 @@ while [ $# -ge 2 ]; do
 	row "$(printf '%02d' "$count")" "$1" "$2" "" waiting
 	shift 2
 done
-render running "sleep 30; cat $out/status"
+render running "none while it runs: the command that started it returns when it ends; until then \`cat $out/status\` shows where it is"
 
 # A session of its own, away from the caller's process group, which the switch of the caller's own host stops.
 # shellcheck disable=SC2086
@@ -492,5 +497,44 @@ else
 	perl -MPOSIX -e 'fork and exit; POSIX::setsid() or die "setsid: $!\n"; exec @ARGV or die "exec: $!\n"' \
 		sh "$script" --roll "$out" "$ref" "$target" $order </dev/null >"$out/roll.log" 2>&1 &
 fi
-echo "rolling in the background: $out/status"
-echo "next: sleep 30; cat $out/status"
+echo "rolling in a session of its own; this command returns when it ends, and stopping it does not stop the rollout: $out/status"
+
+# ------------------------------------------------ the end
+
+# The rollout's first line, `state: running` until it ends.
+first_line() {
+	head -n 1 "$out/status" 2>/dev/null || true
+}
+
+began=$(date +%s)
+while [ "$(first_line)" = "state: running" ]; do
+	pid=$(cat "$out/pid" 2>/dev/null) || pid=
+	if [ -z "$pid" ] && [ $(($(date +%s) - began)) -ge 30 ]; then
+		echo "the rollout did not start within 30 s; $out/roll.log may say why"
+		break
+	fi
+	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+		# Its exit trap rewrites the file as it ends: give that write a moment.
+		sleep 1
+		if [ "$(first_line)" = "state: running" ]; then
+			echo "the rollout (pid $pid) ended without finishing; $out/roll.log may say why"
+		fi
+		break
+	fi
+	sleep "$poll"
+done
+cat "$out/status"
+
+# One probe per host the rollout started on: its port's HTTP code and the generation its daemon runs.
+if [ -s "$out/moved" ]; then
+	echo "probes:"
+	while IFS= read -r name; do
+		port=$(sed -n 's/^port *= *\([0-9][0-9]*\).*/\1/p' "$fawkes_home/$name.toml" | head -n 1)
+		code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null) || code=000
+		runs=$(fk --json status --manifest "$name" 2>/dev/null |
+			jq -r 'select(.code == null) | "\(.current // "no generation") (\(.process.state))"' 2>/dev/null) || runs=
+		[ -n "$runs" ] || runs="no generation: no daemon answers"
+		printf '  %-12s http://127.0.0.1:%s/ answers %s, runs %s\n' "$name" "$port" "$code" "$runs"
+	done <"$out/moved"
+fi
+[ "$(first_line)" = "state: done" ]

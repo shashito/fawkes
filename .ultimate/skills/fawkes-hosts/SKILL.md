@@ -11,8 +11,9 @@ It resolves the ref once in the Ultimate clone (`~/Code/ultimate`) and upgrades 
 
 ## Before the rollout
 
-1. **Fetch, never merge.** `git -C ~/Code/ultimate fetch` updates `origin/main`. Never `git merge`, `pull`, check out
-   or reset in that clone: it is the `ultimate` host's project checkout and the repository every host stages from.
+1. **Fetch, never merge.** `git -C ~/Code/ultimate fetch` updates `origin/main`. Never `git merge`, `pull` or reset
+   in that clone, and check out only as the report says: it is the `ultimate` host's project checkout and the
+   repository every host stages from.
    Running hosts no longer load extensions from its working tree: since Fawkes 0.1.8 each generation resolves
    `ultimate/…` from itself.
 2. **The plan.** `sh ~/Code/fawkes/.ultimate/skills/fawkes-hosts/rollout.sh --plan origin/main` prints, for every app
@@ -24,14 +25,21 @@ It resolves the ref once in the Ultimate clone (`~/Code/ultimate`) and upgrades 
 
 ## The rollout
 
+Start it with the bash tool's `background: true`, then end your turn:
+
 ```sh
 sh ~/Code/fawkes/.ultimate/skills/fawkes-hosts/rollout.sh origin/main
 ```
 
-The command takes about half a minute: it runs the same pre-checks as `--plan`, then the precheck, starts the
-rollout in the background and prints its status file. A host that no daemon answers, or with a switch pending or a
-step running, refuses the whole rollout before anything moves; its line says what to run (`fawkes wait --manifest
-<name>`), or leave it out with `--hosts`.
+The command returns only when the rollout has ended, and its exit (0 when every host confirmed, 1 otherwise) wakes
+you with its last lines: the status file's final lines, then `probes:`, one line per host it moved with its port's
+HTTP code and the generation its daemon runs. Don't poll, sleep or `cat` while it runs: a host's test can take 15
+minutes, and the wake comes by itself.
+
+It runs the same pre-checks as `--plan`, then the precheck, then starts the rollout in a session of its own and
+prints the path of its status file (`files in …`, and the `rolling in a session of its own` line). A host that no
+daemon answers, or with a switch pending or a step running, refuses the whole rollout before anything moves; its
+line says what to run (`fawkes wait --manifest <name>`), or leave it out with `--hosts`.
 
 The background rollout holds the Mac awake (`caffeinate -i -s`) until it ends, but that hold, and the daemon's
 own from switch to confirm, works only on AC power. On battery, the plan and the rollout print `warning: this Mac
@@ -60,15 +68,14 @@ every host stops here. Its outcomes, each before anything moves:
   runs on, is last.
 - `--hosts a,b` upgrades only those apps; `--repo DIR` names another clone.
 
-Then poll the status file, each check its own bash call with `interruptible: true`, never one long wait:
+The status file's first line is `state: running`, `done` or `failed`, then one line per host (before → after, the
+outcome or the step it is in, how long it took), and its last line the next command. Read it only when the command
+did not end by itself: after a restart of your own host, or when the user asks where the rollout is mid-way (the
+path is in the command's background log):
 
 ```sh
-sleep 30; cat <status file>
+cat <status file>
 ```
-
-Its first line is `state: running`, `done` or `failed`, then one line per host (before → after, the outcome or the
-step it is in, how long it took), and its last line the next command. A host's test can take 15 minutes; keep
-polling.
 
 ## Your own host
 
@@ -76,7 +83,8 @@ The switch of your own host (the `--self` one, `fawkes` on 4747 for this project
 conversation runs on, and interrupts every tool call in flight there: yours and every other busy conversation's.
 So roll it separately, from another host:
 
-1. Leave it out of the rollout: `--hosts` with every other host's name, then poll that rollout to `done`.
+1. Leave it out of the rollout: `--hosts` with every other host's name, and wait for that rollout's command to end
+   with `done`.
 2. List the conversations it would interrupt, and give them to the user with the hand-over:
 
    ```js
@@ -85,16 +93,23 @@ So roll it separately, from another host:
 
 3. Hand the move to Ultimate's @ultimate (the `ultimate` host's, which does not restart with yours): ask your
    @ultimate (`message`, `reply: true`) to relay it, with the commit the plan resolved, the busy list, and the
-   command, `sh ~/Code/fawkes/.ultimate/skills/fawkes-hosts/rollout.sh --hosts <your host> <commit>`, to run once
-   those conversations are idle and to report the status file's lines back.
+   command, `sh ~/Code/fawkes/.ultimate/skills/fawkes-hosts/rollout.sh --hosts <your host> <commit>`, to run with
+   `background: true` once those conversations are idle, and to report its last lines (status and probes) back.
 
-If your host's switch does run under you, the rollout runs in a session of its own and goes on; after the restart,
-read the same status file again (its path is in the output above).
+If your host's switch does run under you, the restart stops the waiting command but not the rollout, which runs in a
+session of its own and goes on; after the restart, read the status file (its path is in the command's background
+log) until its first line is `done` or `failed`.
 
 ## The report
 
-Give the user the host lines and the `next:` line as the status file has them. On `failed`, the file also names the
-host, the failed step, the error's code and message, the rollback cause and the last lines of the generation's log
+Give the user the host lines, the `next:` line and the probes as the command printed them. A confirmed host whose
+probe does not answer 200 is worth a look (`fawkes status --manifest <name>`) before you call the rollout done.
+
+After `done` over every host, move the clone to their commit, so a new host adopts it (the `onboard-host` skill does
+the same): `git -C ~/Code/ultimate checkout --detach <commit>`, only when `git -C ~/Code/ultimate status --porcelain
+--untracked-files=no` prints nothing; otherwise tell the user instead of touching it.
+
+On `failed`, the file also names the host, the failed step, the error's code and message, the rollback cause and the last lines of the generation's log
 (or of the install output when the stage failed). The hosts before it stay on the new commit and the hosts after it
 were not touched. Don't retry blindly: find the cause (`fawkes history --manifest <name>` has the whole log tail),
 fix it, then run the same command again: hosts already on the commit are left alone, so it goes on from the one that
@@ -128,8 +143,10 @@ rehearsal at a time: `up` is refused while one is recorded in `/tmp/fawkes-rehea
 ## Why this shape
 
 One `fawkes upgrade` can outlast a bash call's timeout, which ends the client, and the switch of your own host stops
-your own process group. So the script detaches itself (`setsid`, else perl's), polls each host's daemon every 3 s,
-and writes everything to a file you read in short checks, which also leaves steering free while it runs.
+your own process group. So the rollout runs detached (`setsid`, else perl's), polls each host's daemon every 3 s and
+writes everything to its status file, while the command that started it only waits for that file to say the rollout
+ended (or for the rollout's pid to die) and then prints it. Run in the background, that wait costs no turns and leaves
+steering free; stopped, it leaves the rollout running.
 
 Never try it against the live hosts or `~/.fawkes` to test a change to the script: use a throwaway `FAWKES_HOME` in
 `/tmp` with sample apps from `examples/sample` and a debug `fawkes` first on `PATH`.
