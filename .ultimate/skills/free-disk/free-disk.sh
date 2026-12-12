@@ -12,8 +12,9 @@
 #
 # --report changes nothing either: it adds the sizes of the big items outside Fawkes' work that have filled this
 # disk before (the Claude app's VM, Colima and its Docker data, Docker Desktop's data, Xcode's device support,
-# ~/.cache with uv's cache, and $TMPDIR), the $TMPDIR/tmp.* folders by age, and each Fawkes app's generations
-# against its manifest's `keep`. They are not this script's to free; it lists them for whoever frees them or asks
+# ~/.cache with uv's cache, and $TMPDIR), with the processes that hold the Claude VM open, the $TMPDIR/tmp.* folders by
+# age, the deleted files a process still holds open (`lsof +L1`: their space comes back only when it ends), and each
+# Fawkes app's generations against its manifest's `keep`. Each lsof there is bounded to 30 s, since it can hang. They are not this script's to free; it lists them for whoever frees them or asks
 # the user (the standing order in ~/.ultimate/AGENTS.md says which may go without asking).
 #
 # Sizes are decimal (GB, as Fawkes and `df -H` report them), not GiB.
@@ -160,16 +161,46 @@ for folder in "$tmp"/fk*; do
 	fi
 done
 
+# Run the rest of the arguments for at most $1 seconds: lsof can hang on a stuck mount. The alarm survives the exec,
+# and the command exits 142 when it fires.
+bounded() {
+	limit=$1
+	shift
+	perl -e 'alarm shift; exec @ARGV or die "exec: $!\n"' "$limit" "$@"
+}
+
+# The processes that have a file under directory $1 open, as "name (pid N)" joined with commas; "none" when no
+# process has, "unknown" when lsof did not finish within 30 s.
+holders() {
+	# lsof +D exits 1 when it finds nothing; only an alarm (142) leaves the answer unknown.
+	status=0
+	bounded 30 lsof -nP -F pc +D "$1" >"$output" 2>/dev/null || status=$?
+	if [ "$status" -gt 1 ]; then
+		echo unknown
+		return 0
+	fi
+	awk '/^p/ { pid = substr($0, 2) } /^c/ { if (!seen[pid]++) list = list (list ? ", " : "") substr($0, 2) " (pid " pid ")" }
+		END { print list ? list : "none" }' "$output"
+}
+
 # One big item outside Fawkes' work: its size, its path and what it is, when it exists.
 item() {
 	if [ -e "$1" ]; then printf '  %6s  %s (%s)\n' "$(human "$(kilobytes "$1")")" "$1" "$2"; fi
 }
 
+# item, then which processes hold it open: deleting it while one does frees nothing until that process ends.
+held_item() {
+	if [ -e "$1" ]; then
+		item "$1" "$2"
+		printf '          open by: %s\n' "$(holders "$1")"
+	fi
+}
+
 if [ -n "$report" ]; then
 	echo
 	echo "Elsewhere on this Mac (below 10 GB free, AGENTS.md's standing order says which may go without asking):"
-	item "$home/Library/Application Support/Claude/vm_bundles" "the Claude app's sandbox VM; it comes back whenever the app uses its sandbox"
-	item "$home/Library/Application Support/Claude/claude-code-vm" "the Claude app's Claude Code VM; it comes back when the app needs it"
+	held_item "$home/Library/Application Support/Claude/vm_bundles" "the Claude app's sandbox VM; it comes back whenever the app uses its sandbox"
+	held_item "$home/Library/Application Support/Claude/claude-code-vm" "the Claude app's Claude Code VM; it comes back when the app needs it"
 	item "$home/.colima" "Colima's VM disks, Docker's data below included"
 	item "$home/Library/Containers/com.docker.docker" "Docker Desktop's VM and data"
 	item "$home/Library/Developer/Xcode/iOS DeviceSupport" "Xcode's symbols for each iOS version a device ran"
@@ -215,6 +246,33 @@ if [ -n "$report" ]; then
 		else
 			echo "  none"
 		fi
+	fi
+
+	echo
+	echo "Deleted but still open (their space comes back only when the process ends; quit it, never kill it unasked), up to 10:"
+	# lsof +L1 lists the open files with no link left. Field output, one field per line: p pid and c name per process,
+	# then f, t (type), s (size) and n (path) per file; one row per process and path, largest first.
+	status=0
+	bounded 30 lsof -nP +L1 -F pctsn >"$output" 2>/dev/null || status=$?
+	if [ "$status" -gt 1 ]; then
+		echo "  unknown: lsof did not finish within 30 s"
+	else
+		awk '/^p/ { pid = substr($0, 2) } /^c/ { name = substr($0, 2) } /^f/ { type = ""; size = 0 }
+			/^t/ { type = substr($0, 2) } /^s/ { size = substr($0, 2) }
+			/^n/ && type == "REG" && size > 0 && !seen[pid SUBSEP substr($0, 2)]++ {
+				printf "%d\t%s\t%s\t%s\n", size / 1024, name, pid, substr($0, 2)
+			}' "$output" | sort -t "$(printf '\t')" -k1,1nr >"$freed"
+		if [ -s "$freed" ]; then
+			# A file several processes hold counts once in the total.
+			printf '  %6s  in total, %s files\n' "$(human "$(awk -F '\t' '!seen[$4]++ { total += $1 } END { print total + 0 }' "$freed")")" \
+				"$(cut -f 4 "$freed" | sort -u | wc -l | tr -d ' ')"
+			head -10 "$freed" | while IFS="$(printf '\t')" read -r kb name pid path; do
+				printf '  %6s  %s (pid %s)  %s\n' "$(human "$kb")" "$name" "$pid" "$path"
+			done
+		else
+			echo "  none"
+		fi
+		: >"$freed"
 	fi
 
 	echo

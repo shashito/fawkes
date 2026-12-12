@@ -47,8 +47,9 @@ smaller): agents reading `df -h` have overstated a shortage. The script prints d
    The script deletes nothing itself, so it never waits on a guard hold.
 
 4. **If that was not enough, report the rest.** `free-disk.sh --report` prints the same report, then the sizes of
-   the big items outside Fawkes' work that have filled this disk before, the `$TMPDIR/tmp.*` folders by age (and
-   the largest ones older than a day that no process has open), the biggest build folders (`.build`, `target`,
+   the big items outside Fawkes' work that have filled this disk before (the Claude VM with `open by:` the processes
+   that hold it), the `$TMPDIR/tmp.*` folders by age (and the largest ones older than a day that no process has
+   open), "Deleted but still open" (below), the biggest build folders (`.build`, `target`,
    `node_modules`) in every project's worktrees, so "what used the space?" takes one call, each Fawkes app's
    generations against its
    manifest's `keep`, and `docker system df`. It deletes nothing and takes no `--clean` or `--skip`. Below 10 GB
@@ -80,6 +81,17 @@ Ask Ashley first, each by name and size from `--report`:
 - The rest of `~/.cache`: `act` holds `just ci`'s images and actions.
 - The rest of `$TMPDIR` (`/var/folders/…/T`): running apps and builds keep files there.
 
+## Deleted but still open
+
+A deleted file that a process still holds open keeps its space until that process ends: `df` does not change, and
+no folder's size shows it. On Dec 7 an orphaned Claude VM process held a deleted 10.7 GB image this way. `--report`
+lists these files from `lsof +L1`, the largest first, each with its process name and pid, and their total; the Claude
+VM's line says `open by:` which processes hold it, so deleting it while one does frees nothing yet.
+
+Name the process to Ashley with its pid and size, so he can quit it (the app, or `kill <pid>` once he said yes).
+Never kill it, or any process holding a file, without his yes: the standing order covers files, not processes.
+`unknown` means lsof did not finish within 30 s; say so instead of guessing.
+
 ## Never
 
 - `~/Code/fawkes/target`: worktree setup copies it into each new worktree. The script reports it and leaves it.
@@ -87,6 +99,7 @@ Ask Ashley first, each by name and size from `--report`:
 - `~/.cache/gondolin`, the cargo registry (`~/.cargo/registry`), or anything outside these paths, unless Ashley
   said so for that item.
 - A busy branch's worktree or its `/tmp` folders: skip it, even when the script would find it idle.
+- A process that holds a deleted file or the Claude VM open: name it, and leave quitting it to Ashley.
 
 ## Reading the result
 
