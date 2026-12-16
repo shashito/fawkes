@@ -63,13 +63,13 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    `server/vite-extensions.ts`). A commit that changes that dedupe, how extensions are loaded, or that ships a
    real `node_modules/ultimate` (a folder: the generation then fails to start) breaks it.
 6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts` as it was before v2; v2 deletes it and keeps only
-   the home's two databases, and the hooks keep chapter support for kept generations from before. They copy `state.sqlite` and `trace.sqlite`
-   of the home and of each `chapters/<name>/`, plus `chapters.json` (`CHAPTERS_FILE`) and `pending-chapter.json`
-   (`PENDING_CHAPTER`), and count a folder as a chapter by `CHAPTER_NAME`, a copy of Ultimate's own `NAME` rule.
-   Compare `<new>`'s storage layout (`server/harness.ts`, and `lib/chapters.ts` where it still exists) with
-   `storage.ts`: a changed name rule, `chapterFiles` naming other files,
-   another chapters file or layout, a storage migration (a Pi Durable upgrade, a schema change), or a new file in
-   the home that holds state a rollback must restore each needs the hooks changed with it. A Pi Durable schema bump
+   the home's two databases, and the hooks keep chapter support for kept generations from before. They copy
+   `state.sqlite` and `trace.sqlite` of the home and of each `chapters/<name>/`, plus `chapters.json`
+   (`CHAPTERS_FILE`) and `pending-chapter.json` (`PENDING_CHAPTER`), and count a folder as a chapter by
+   `CHAPTER_NAME`, a copy of Ultimate's own `NAME` rule. Compare `<new>`'s storage layout (`server/harness.ts`, and
+   `lib/chapters.ts` where it still exists) with `storage.ts`: a changed name rule, `chapterFiles` naming other
+   files, another chapters file or layout, a storage migration (a Pi Durable upgrade, a schema change), or a new file
+   in the home that holds state a rollback must restore each needs the hooks changed with it. A Pi Durable schema bump
    is one-way: the new generation migrates the store the first time it opens it, and an older Ultimate refuses the
    migrated store ("SQLite schema version … is newer than supported version …"). The test copy and the snapshot
    taken before the switch cover a normal rollback, but not `fawkes rollback --keep-storage`: flag the bump and name

@@ -348,7 +348,8 @@ first host to run them: an upgrade or failure from before it is the state the ex
 
 Success, failure, the give-up and the low disk go to `afterUpgrade.project`, else to the host's own @ultimate. Another
 project's @ultimate gets them through its `messages/remote` action (`remote.ts`), which Ultimate takes with the same
-arguments before v2 and since, with the task's key, so a retried delivery arrives once. A delivery that fails
+arguments before v2 and since, with a key per message, so a retried review or investigation arrives once. A delivery
+that fails
 (the project's host is down) changes nothing, and the next tick tries again. Each delivery is a notice: "Fawkes: asked
 fawkes's @ultimate to investigate g8's rollback".
 

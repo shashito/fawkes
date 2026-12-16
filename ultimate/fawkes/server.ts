@@ -529,7 +529,10 @@ type TaskRun = {
   facts: HostFacts
 }
 
-/** A one-way message to `project`'s @ultimate. `requestId` keeps either path from delivering one twice. */
+/**
+ * A one-way message to `project`'s @ultimate. The receiver keeps each `requestId` it took, so a retry with the same one
+ * is delivered once; the disk and autofix messages carry a new one per tick.
+ */
 async function deliver(run: TaskRun, project: string, text: string, requestId: string) {
   try {
     if (project === run.own) {
