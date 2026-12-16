@@ -56,8 +56,9 @@ without lander checks or memories. The script adds what `init.ts` does not check
    - `no Fawkes supervisor runs`: `fawkes service install`, once per Mac, which the user approves.
 
 4. **Brief the new project's @ultimate**, which knows nothing of this. Its project name is the one
-   `ultimate.projects()` lists for the folder. Send it with `tools.tell`, from codemode, as @ultimate (a branch asks
-   its @ultimate to relay it):
+   `ultimate.projects()` lists for the folder. Send it as @ultimate (a branch asks its @ultimate to relay it): on
+   Ultimate v2 with the `message` tool, `message {to: 'project:<name>', text: '<brief>'}`; before v2 with
+   `tools.tell` from codemode:
 
    ```js
    await tools.tell({ project: '<name>', text: `<brief>` })

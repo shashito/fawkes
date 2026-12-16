@@ -19,7 +19,6 @@ import type { ConversationId, Tx } from '@earendil-works/pi-durable'
 import type { ExtensionHost } from 'ultimate/server/extensions.ts'
 import type { MessagesApi as MessagesApiType } from 'ultimate/extensions/messages/api.ts'
 import type { PauseApi as PauseApiType } from 'ultimate/extensions/pause/api.ts'
-import type { SubagentsApi as SubagentsApiType } from 'ultimate/extensions/subagents/api.ts'
 import type { ProjectInfo } from 'ultimate/server/project.ts'
 import { request, subscribe } from './client.ts'
 import { facetRefusal, failedFacets, ignoredText, mayConfirm } from './confirm.ts'
@@ -39,6 +38,7 @@ import type { AppQuery } from './fleet.ts'
 import { deferRelease, releaseHold } from './hold.ts'
 import { extensionFolder, inspect, resolveClone, setupSteps } from './init.ts'
 import { parseVersion, reexecCommand, RELEASES, releaseText, tagOf, upgradeCommand } from './release.ts'
+import { postToProject, remoteLib } from './remote.ts'
 import { INTERVAL, reportInfo, reporter } from './report.ts'
 import { HELD_MARKER, role } from './role.ts'
 import { shellWord } from './setup.ts'
@@ -510,7 +510,6 @@ function liveSocket() {
 
 /** Core services, looked up by name like `PauseApi`. */
 const MessagesApi = { name: 'messages' } as typeof MessagesApiType
-const SubagentsApi = { name: 'subagents' } as typeof SubagentsApiType
 
 /** What one run of the tasks knows: the daemon's status, the shared folder and who receives what. */
 type TaskRun = {
@@ -519,7 +518,7 @@ type TaskRun = {
   status: Status
   folder: string
   projects: ProjectInfo[]
-  /** This host's own project, which `tell` refuses: its @ultimate is reached with `send`. */
+  /** This host's own project, which the remote action does not take: its @ultimate is reached with `send`. */
   own: string
   /** Who gets the upgrade tasks and the autofix give-ups (`afterUpgrade.project`). */
   coordinator: string
@@ -530,16 +529,16 @@ type TaskRun = {
   facts: HostFacts
 }
 
-/** A one-way message to `project`'s @ultimate. `requestId` keeps `send` from delivering one twice. */
+/** A one-way message to `project`'s @ultimate. `requestId` keeps either path from delivering one twice. */
 async function deliver(run: TaskRun, project: string, text: string, requestId: string) {
-  const messages = run.host.need(MessagesApi)
   try {
     if (project === run.own) {
-      await messages.send(ROOT_CONVERSATION_ID, { to: '@ultimate', text, reply: false }, requestId, BACKGROUND_CONTEXT)
+      await run.host
+        .need(MessagesApi)
+        .send(ROOT_CONVERSATION_ID, { to: '@ultimate', text, reply: false }, requestId, BACKGROUND_CONTEXT)
       return
     }
-    const from = await run.host.need(SubagentsApi).standing('ultimate', BACKGROUND_CONTEXT)
-    await messages.tell(from, { project, text, reply: false }, BACKGROUND_CONTEXT)
+    await postToProject(await remoteLib(run.host.ultimateRoot), run.host, project, text, requestId)
   } catch (error) {
     throw new Error(`cannot reach ${project}'s @ultimate, retrying at the next tick: ${(error as Error).message}`)
   }

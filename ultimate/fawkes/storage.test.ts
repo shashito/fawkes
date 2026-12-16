@@ -1,7 +1,7 @@
 /**
  * The storage hooks against real WAL databases in a temp home: a snapshot holds rows that are still only in the
  * `-wal`, a restore is whole or refused and can run again, modes survive, and a copy of a database being written is
- * consistent, and a snapshot holds every file Ultimate's `lib/chapters.ts` (in `$ULTIMATE`) says it stores. The
+ * consistent, and a snapshot holds every file Ultimate's layout stores, chapters included. The
  * script runs as a child process, as Fawkes runs it, so the exit code is what is checked.
  */
 import assert from 'node:assert/strict'
@@ -17,11 +17,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
-import { pathToFileURL } from 'node:url'
 
 const script = join(import.meta.dirname, 'storage.ts')
 
@@ -352,19 +351,22 @@ test('an index that does not name every fixed file is refused, so it cannot dele
 
 // ------------------------------------------------ Ultimate's layout
 
-/** The Ultimate whose storage the hooks must cover: `$ULTIMATE`, as `ultimate/check` sets it. */
-const clone = process.env.ULTIMATE ?? join(homedir(), 'Code/ultimate')
+/**
+ * Ultimate's chapter layout, as `lib/chapters.ts` had it before v2 (66653524): v2 deletes that file and keeps only the
+ * home's two databases, while a kept generation from before still has chapters, so the layout is mirrored here.
+ */
+const CHAPTERS_FILE = 'chapters.json'
+const PENDING_CHAPTER = 'pending-chapter.json'
+const FIRST_CHAPTER = 'the-beginning'
+const chapterFiles = (home: string, name: string) => {
+  const dir = name === FIRST_CHAPTER ? home : join(home, 'chapters', name)
+  return [join(dir, 'state.sqlite'), join(dir, 'trace.sqlite')]
+}
 
-test("a snapshot holds every file Ultimate's own layout stores, so a new database there fails this test", async () => {
-  // Ultimate's paths, not a copy of them: each chapter's files (every one `chapterFiles` names but its folder) and
-  // the two chapter files of the home.
-  const chapters = await import(pathToFileURL(join(clone, 'lib/chapters.ts')).href)
+test("a snapshot holds every file Ultimate's layout stores, before v2 and since", async () => {
   await world(({ home, snap }) => {
-    const stored: string[] = [join(home, chapters.CHAPTERS_FILE), join(home, chapters.PENDING_CHAPTER)]
-    for (const name of [chapters.FIRST_CHAPTER, 'a-later-chapter']) {
-      const { dir: _dir, ...files } = chapters.chapterFiles(home, chapters.chapterName(name))
-      stored.push(...(Object.values(files) as string[]))
-    }
+    const stored: string[] = [join(home, CHAPTERS_FILE), join(home, PENDING_CHAPTER)]
+    for (const name of [FIRST_CHAPTER, 'a-later-chapter']) stored.push(...chapterFiles(home, name))
     for (const file of stored) {
       mkdirSync(dirname(file), { recursive: true })
       if (file.endsWith('.sqlite')) walDatabase(file, 1).close()

@@ -32,6 +32,9 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    `grep -rhoE "ultimate/[A-Za-z0-9_./-]+\.tsx?|load\('[^']+'\)|join\(code, '[^']+'\)" ultimate/fawkes/*.ts | sort -u`.
    For each one, check that the file still exists at `<new>` and still exports every symbol the extension uses
    (`git show <new>:<path> | grep -n "export"`). A moved symbol breaks `init.ts` or the type check at once.
+   `remote.ts` also loads `lib/remote.ts` (`locate`, `selfAddress`, `postAction`) and posts to the `messages/remote`
+   action (`extensions/messages/remote.ts`, `remoteAction`): changed arguments there (`key`, `text`, `reply`,
+   `from: {project, machine}`) stop the after-upgrade messages to other projects.
 2. **The extension host API** (`server/extensions.ts`, `shared/extension-api.ts`, the `@/sdk` web exports): every
    `host.*` member the extension uses (`grep -ohE "host\.[a-zA-Z]+" ultimate/fawkes/*.ts | sort -u`), `onOpen`,
    `onClose`, `onLoadError`, `harness` hold and release, `defineExtension`, `defineTool`, `section` and `hook`.
@@ -59,10 +62,12 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    resolves every package in the generation's `node_modules` from there (`resolve.dedupe` in
    `server/vite-extensions.ts`). A commit that changes that dedupe, how extensions are loaded, or that ships a
    real `node_modules/ultimate` (a folder: the generation then fails to start) breaks it.
-6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts`. They copy `state.sqlite` and `trace.sqlite`
+6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts` as it was before v2; v2 deletes it and keeps only
+   the home's two databases, and the hooks keep chapter support for kept generations from before. They copy `state.sqlite` and `trace.sqlite`
    of the home and of each `chapters/<name>/`, plus `chapters.json` (`CHAPTERS_FILE`) and `pending-chapter.json`
    (`PENDING_CHAPTER`), and count a folder as a chapter by `CHAPTER_NAME`, a copy of Ultimate's own `NAME` rule.
-   Compare `<new>`'s `lib/chapters.ts` with `storage.ts`: a changed name rule, `chapterFiles` naming other files,
+   Compare `<new>`'s storage layout (`server/harness.ts`, and `lib/chapters.ts` where it still exists) with
+   `storage.ts`: a changed name rule, `chapterFiles` naming other files,
    another chapters file or layout, a storage migration (a Pi Durable upgrade, a schema change), or a new file in
    the home that holds state a rollback must restore each needs the hooks changed with it. A Pi Durable schema bump
    is one-way: the new generation migrates the store the first time it opens it, and an older Ultimate refuses the

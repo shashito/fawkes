@@ -82,5 +82,5 @@ whether step 5 ran.
 ## 7. After the report
 
 Ask the user which items to build. Once they say which, send each owning project its items as branch prompts with
-`tools.tell({ project, text })`: one message per project, each item with its commit, file, proposal and how to verify
+`message {to: 'project:<name>', text}` (Ultimate v2; before it, codemode `tools.tell({ project, text })`): one message per project, each item with its commit, file, proposal and how to verify
 it. Your own project's items become branches here.

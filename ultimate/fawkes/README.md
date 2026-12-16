@@ -346,7 +346,9 @@ first host to run them: an upgrade or failure from before it is the state the ex
   escalates, another volume, a daemon restarted inside the recovery margin). Without `disk` nothing changes; a claimer
   that is gone for good leaves the files, which are removed by hand.
 
-Success, failure, the give-up and the low disk go to `afterUpgrade.project`, else to the host's own @ultimate. A delivery that fails
+Success, failure, the give-up and the low disk go to `afterUpgrade.project`, else to the host's own @ultimate. Another
+project's @ultimate gets them through its `messages/remote` action (`remote.ts`), which Ultimate takes with the same
+arguments before v2 and since, with the task's key, so a retried delivery arrives once. A delivery that fails
 (the project's host is down) changes nothing, and the next tick tries again. Each delivery is a notice: "Fawkes: asked
 fawkes's @ultimate to investigate g8's rollback".
 
@@ -354,7 +356,8 @@ fawkes's @ultimate to investigate g8's rollback".
 
 `ultimate/check` runs `storage.test.ts` (the hooks against real WAL databases), `test-env.test.ts` (the test run's
 environment against the clone's own preview helpers, so a change in Ultimate that breaks the isolation fails it),
-`upgrade.test.ts` (the `fawkes upgrade` call and its result and error fields), `facts.test.ts` (outcomes and words
+`upgrade.test.ts` (the `fawkes upgrade` call and its result and error fields), `remote.test.ts` (a delivery to
+another project against the checked Ultimate's own `messages/remote` action), `facts.test.ts` (outcomes and words
 from fields), `release.test.ts` (versions, the redirect's tag and what the popover says), `fetch.test.ts` (the
 `fetchEvery` setting and the shared `FETCH_HEAD` gate, on a clone with a local bare `origin`), `tasks.test.ts` (the
 `afterUpgrade` and `autofix` settings, claims and locks, the install time, the reviewed tips on a real repository, the autofix
@@ -371,9 +374,11 @@ facet or to `view.ts`, check the other against an Ultimate of the other kind too
 ## Storage hooks
 
 Fawkes keeps no storage code of its own: `storage.ts` snapshots, restores and copies Ultimate's storage as three
-hooks of the manifest. Ultimate keeps chapters: the first chapter's databases are the home's `state.sqlite` and
-`trace.sqlite`, every other chapter's are `chapters/<name>/state.sqlite` and `trace.sqlite`, `chapters.json` names
-the active chapter and `pending-chapter.json` a switch the next start applies. The hooks cover all of it:
+hooks of the manifest. Ultimate before v2 keeps chapters: the first chapter's databases are the home's `state.sqlite`
+and `trace.sqlite`, every other chapter's are `chapters/<name>/state.sqlite` and `trace.sqlite`, `chapters.json`
+names the active chapter and `pending-chapter.json` a switch the next start applies. Ultimate v2 has no chapters and
+keeps only the home's two databases, but a kept generation from before can still be rolled back to, so the hooks
+cover all of it, and on v2 the chapter files are simply absent:
 
 ```toml
 [hooks]
