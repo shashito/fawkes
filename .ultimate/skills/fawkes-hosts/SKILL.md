@@ -117,6 +117,23 @@ failed.
 
 Once reported, remove the rollout's folder (the `files in` path) by its exact path.
 
+## Back before a one-way migration, after the confirm
+
+A host confirms itself about 3 s after it is ready, and from then on `fawkes rollback` is refused ("no switch is
+pending"). The documented way back, `test` + `switch` to the old generation, runs no restore: across a one-way
+migration (Ultimate v2 flattens chapters into one database), the old generation then starts on the migrated home.
+66653524 does start on a v2-flattened home, but without its chapters (rehearsed Dec 16, #100343). To really go back:
+
+```sh
+fawkes stop --manifest <name>
+node ~/.local/share/fawkes/ultimate/fawkes/storage.ts restore ~/.fawkes/<name>/generations/<new>/snapshot <home>
+fawkes test <old> --manifest <name> && fawkes switch <old> --manifest <name>
+```
+
+`<new>/snapshot` is the snapshot taken before the switch to `<new>`; it is the only full copy (v2's
+`backups/pre-v2-*` holds the chapters too). Pruning `<new>` deletes it, so after a one-way move leave the old
+and new generations alone (no `keep = 1`, no manual prune) until the user says the host is fine.
+
 ## Rehearsing a new fawkes
 
 `rehearse.sh`, next to `rollout.sh`, tries `fawkes reexec --all` (the move of the supervisor and every daemon onto a
