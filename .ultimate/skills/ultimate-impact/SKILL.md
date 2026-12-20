@@ -44,16 +44,12 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    still calls `onRelease` where a host has it, for older kept generations. A commit that changes the `Opener`
    type, when openers run again (a failed core swap reopens in the same process) or the order of release and
    close changes when the timers stop.
-3. **The two web facets.** `web.solid.tsx` (Solid: `@/sdk/solid`, `@/components/ui/*.solid.tsx`, `solid-js`,
-   `@solidjs/web`, `@lucide/solid`) is what Ultimate loads from 99960bb3 on; `web.tsx` (React: `@/sdk`'s
-   `actionRef`, `useAction`, `defineWebExtension`, `@/components/ui/button` and `popover`) is what older generations
-   load. Both render what `view.ts` computes, so the words and tones live there once. Check the imports of the facet
-   `<new>` loads against `<new>`. `ultimate/check` type-checks only the facet its Ultimate loads (Solid when that
-   Ultimate has `node_modules/solid-js`), and the lander runs it against one Ultimate: while hosts run both kinds,
-   a change to either facet or to `view.ts` is checked against one generation of each kind by hand
-   (`ULTIMATE=~/.fawkes/<app>/current ultimate/check`).
-4. **How Ultimate starts:** `bin/ultimate.ts` (its arguments, `--no-open`, `ULTIMATE_HOME`, `ULTIMATE_PORT`,
-   `ULTIMATE_USER_HOME`), `server/main.ts`, and `extensions/instance/server.ts` and `cleanup.ts`, which `start.ts`
+3. **The web facet.** v2 loads only `web.solid.tsx` (Solid: `@/sdk/solid`, `@/components/ui/*.solid.tsx`,
+   `solid-js`, `@solidjs/web`, `@lucide/solid`); it renders what `view.ts` computes, so the words and tones live
+   there once. Check its imports against `<new>`. The React `web.tsx` stays only for kept generations from before
+   99960bb3 and goes once none is left.
+4. **How Ultimate starts:** `bin/ultimate.ts` (its arguments, `--no-open`, `ULTIMATE_HOME`, `ULTIMATE_PORT`),
+   `server/harness.ts` (`prepareHarness` reads `ULTIMATE_USER_HOME`), `server/main.ts`, and `extensions/instance/server.ts` and `cleanup.ts`, which `start.ts`
    loads for a test run (`testEnv`, `cleanPreview`, the preview env `ULTIMATE_INSTANCE_OWNER`,
    `ULTIMATE_PREVIEW_BRANCH`).
 5. **Each generation's own code.** Before either phase starts, `start.ts` links the generation's
@@ -62,12 +58,13 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    resolves every package in the generation's `node_modules` from there (`resolve.dedupe` in
    `server/vite-extensions.ts`). A commit that changes that dedupe, how extensions are loaded, or that ships a
    real `node_modules/ultimate` (a folder: the generation then fails to start) breaks it.
-6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts` as it was before v2; v2 deletes it and keeps only
+6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts` as it was before v2; v2 deletes it (its
+   constants and `CHAPTER_NAME` now live in `server/migrate-v2.ts`, for the one-time migration) and keeps only
    the home's two databases, and the hooks keep chapter support for kept generations from before. They copy
    `state.sqlite` and `trace.sqlite` of the home and of each `chapters/<name>/`, plus `chapters.json`
    (`CHAPTERS_FILE`) and `pending-chapter.json` (`PENDING_CHAPTER`), and count a folder as a chapter by
    `CHAPTER_NAME`, a copy of Ultimate's own `NAME` rule. Compare `<new>`'s storage layout (`server/harness.ts`, and
-   `lib/chapters.ts` where it still exists) with `storage.ts`: a changed name rule, `chapterFiles` naming other
+   `server/migrate-v2.ts`) with `storage.ts`: a changed name rule, `chapterFiles` naming other
    files, another chapters file or layout, a storage migration (a Pi Durable upgrade, a schema change), or a new file
    in the home that holds state a rollback must restore each needs the hooks changed with it. A Pi Durable schema bump
    is one-way: the new generation migrates the store the first time it opens it, and an older Ultimate refuses the
