@@ -17,6 +17,8 @@ import {
   fetchEvery,
   fetchRemote,
   lastFetch,
+  PAGE_TIMEOUT_DEFAULT,
+  pageTimeout,
   parseFetchEvery,
 } from './fetch.ts'
 
@@ -50,6 +52,25 @@ test('the interval is read from the user settings file, and none there is the de
   await assert.rejects(fetchEvery(home), /fawkes\.fetchEvery/)
   writeFileSync(join(home, '.ultimate/settings.json'), '{ "fawkes": ')
   await assert.rejects(fetchEvery(home), /settings\.json is not valid JSON/)
+})
+
+test('the page timeout is read from the user settings file; a missing or bad one is the default', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'fkpage-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  assert.equal(PAGE_TIMEOUT_DEFAULT, 30)
+  assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
+  mkdirSync(join(home, '.ultimate'))
+  const settings = (value: unknown) => writeFileSync(join(home, '.ultimate/settings.json'), JSON.stringify(value))
+  settings({ fawkes: { fetchEvery: '5m' } })
+  assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
+  settings({ fawkes: { pageTimeout: 45 } })
+  assert.equal(await pageTimeout(home), 45)
+  for (const bad of [0, -5, '45', null, true]) {
+    settings({ fawkes: { pageTimeout: bad } })
+    assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
+  }
+  writeFileSync(join(home, '.ultimate/settings.json'), '{ "fawkes": ')
+  assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
 })
 
 test('a fetch is due before the first, then once the interval passed since any host fetched, and never when off', () => {

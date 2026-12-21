@@ -225,6 +225,19 @@ the hosts on one clone fetch about once per interval between them. A failed fetc
 later; it never changes the item, and the popover shows it as "Last check failed". The popover's footer says when the
 clone was last fetched (when the comparison ran, before the first fetch). Check now and an upgrade always fetch.
 
+## Page timeout
+
+The confirm check (`confirm.ts`) and the manifest's `health.command` (`health.ts`) give this Ultimate's page
+`fawkes.pageTimeout` seconds to answer, 30 without it; a fresh generation's first page load can take 20 s:
+
+```json
+{ "fawkes": { "pageTimeout": 30 } }
+```
+
+It is read from `~/.ultimate/settings.json` at every check (`health.ts` finds the file under `ULTIMATE_USER_HOME`, else
+the home directory, as `start.ts` does). A value that is not a positive number, or a file it cannot read, is the
+default. The manifest's own timeouts (`deadline`, `health.timeout`) bound the whole wait and stay in the manifest.
+
 ## Releases
 
 The live generation checks for a newer Fawkes 30 s after it starts and then every hour (`release.ts`):

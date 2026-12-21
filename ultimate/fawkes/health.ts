@@ -5,10 +5,15 @@
  * happened). A test run whose hold failed, whose extension never loaded or threw while it registered, never passes, so a
  * generation that breaks the hold or the extension never goes live.
  *
+ * The page gets `fawkes.pageTimeout` seconds (`fetch.ts`) from the user's settings, under `ULTIMATE_USER_HOME` or the
+ * home directory as `start.ts` finds them.
+ *
  * Usage: `node <this file>`, with the manifest's `[env]` (`ULTIMATE_HOME`, `ULTIMATE_PORT`) and Fawkes's `FAWKES_PHASE`.
  */
 import { statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { pageTimeout } from './fetch.ts'
 import { HELD_MARKER } from './role.ts'
 
 const { ULTIMATE_HOME: home, ULTIMATE_PORT: port, FAWKES_PHASE: phase } = process.env
@@ -24,7 +29,8 @@ if (phase === 'test') {
     process.exit(1)
   }
 }
-const status = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5000) }).then(
+const seconds = await pageTimeout(process.env.ULTIMATE_USER_HOME || homedir())
+const status = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(seconds * 1000) }).then(
   (response) => response.status,
   () => 0,
 )

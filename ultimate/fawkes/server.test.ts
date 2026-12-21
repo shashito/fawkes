@@ -92,7 +92,13 @@ async function healthExit(home: string) {
   await new Promise<void>((resolve) => page.listen(0, '127.0.0.1', resolve))
   try {
     const { port } = page.address() as { port: number }
-    const env = { PATH: process.env.PATH, ULTIMATE_HOME: home, ULTIMATE_PORT: String(port), FAWKES_PHASE: 'test' }
+    const env = {
+      PATH: process.env.PATH,
+      ULTIMATE_HOME: home,
+      ULTIMATE_USER_HOME: home,
+      ULTIMATE_PORT: String(port),
+      FAWKES_PHASE: 'test',
+    }
     return await new Promise<number | null>((resolve) => execFile(process.execPath, [health], { env }).on('close', resolve))
   } finally {
     page.close()

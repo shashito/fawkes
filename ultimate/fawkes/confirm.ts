@@ -7,6 +7,7 @@
  * upgrade: a rollback cannot mend a fault of its own, and only costs the storage written since the switch.
  */
 import type { ExtensionInfo } from 'ultimate/shared/protocol.ts'
+import { pageTimeout } from './fetch.ts'
 
 export type Verdict = { ok: true } | { ok: false; reason: string }
 
@@ -47,8 +48,10 @@ export function ignoredText(ignored: string[]) {
 export async function mayConfirm(host: {
   extensions(): ExtensionInfo[]
   system(): { process: { url: string } }
+  userHome: string
 }): Promise<Verdict> {
-  const page = await fetch(host.system().process.url, { signal: AbortSignal.timeout(5000) }).then(
+  const seconds = await pageTimeout(host.userHome)
+  const page = await fetch(host.system().process.url, { signal: AbortSignal.timeout(seconds * 1000) }).then(
     (response) => response.status,
     (error: unknown) => String(error),
   )

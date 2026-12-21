@@ -48,6 +48,22 @@ export async function fawkesSettings(userHome: string): Promise<Record<string, u
   return settings?.fawkes ?? {}
 }
 
+/** Without a setting the page gets 30 s to answer: a fresh generation's first page load takes up to about 20 s. */
+export const PAGE_TIMEOUT_DEFAULT = 30
+
+/**
+ * `fawkes.pageTimeout` in seconds, the time the confirm check and `health.ts` give the page to answer. A missing,
+ * non-positive or non-number value, or a settings file it cannot read, is the default: a timeout must never keep a
+ * generation from confirming itself.
+ */
+export async function pageTimeout(userHome: string): Promise<number> {
+  const value = await fawkesSettings(userHome).then(
+    (settings) => settings.pageTimeout,
+    () => undefined,
+  )
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : PAGE_TIMEOUT_DEFAULT
+}
+
 /** The interval the user's settings file sets. */
 export const fetchEvery = async (userHome: string) => parseFetchEvery((await fawkesSettings(userHome)).fetchEvery)
 

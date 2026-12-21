@@ -71,7 +71,8 @@ daemon move onto the new binary with their apps still running. An app with a pen
 switch is decided; run it again then. The extension checks for a new release once a day and says so in its status-line
 popover, with the commands to run; `FAWKES_NO_UPDATE_CHECK=1` in the daemon's environment or the manifest's `[env]` turns that off. It also
 fetches your Ultimate clone every 15 minutes to show new commits; set `"fawkes": { "fetchEvery": "5m" }` (or `"off"`)
-in `~/.ultimate/settings.json` to change that.
+in `~/.ultimate/settings.json` to change that. A new generation's page gets 30 seconds to answer before it confirms
+itself; `"fawkes": { "pageTimeout": 60 }` there changes that.
 
 To build it from source instead, with [Rust](https://rustup.rs):
 
