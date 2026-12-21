@@ -5,7 +5,18 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -46,7 +57,7 @@ test('a test run gets a private user home, the git guard and an owner, like a pr
     assert.equal(env.ULTIMATE_INSTANCE_OWNER, String(process.pid))
     // ~/.ultimate is a copy, so the test run's writes never reach the real one; the rest is linked back.
     assert.equal(lstatSync(join(privateHome, '.ultimate')).isSymbolicLink(), false)
-    assert.equal(readFileSync(join(privateHome, '.ultimate/settings.json'), 'utf8'), '{"real": true}')
+    assert.equal(JSON.parse(readFileSync(join(privateHome, '.ultimate/settings.json'), 'utf8')).real, true)
     assert.equal(lstatSync(join(privateHome, '.ssh')).isSymbolicLink(), true)
     // The guard: pushes go nowhere, and only the preview's own branches move.
     const config = join(home, 'preview.gitconfig')
@@ -59,6 +70,49 @@ test('a test run gets a private user home, the git guard and an owner, like a pr
     assert.ok(git('branch', '--list', env.ULTIMATE_PREVIEW_BRANCH!).toString().trim())
     // Fawkes's variables pass through; role.ts, not previewEnv, keeps an inheriting Ultimate inert.
     assert.equal(env.FAWKES_PHASE, 'test')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('copied user extensions load their own dependencies, and the test run stays off the tailnet', async () => {
+  const instance = await import(pathToFileURL(join(clone, 'extensions/instance/server.ts')).href)
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'fawkes-ext-')))
+  try {
+    const userHome = join(root, 'me')
+    const extensions = join(userHome, '.ultimate/extensions')
+    mkdirSync(extensions, { recursive: true })
+    writeFileSync(
+      join(userHome, '.ultimate/settings.json'),
+      JSON.stringify({ model: 'x', extensions: { enable: ['parallel'], disable: ['sounds'] } }),
+    )
+    // ~/.ultimate/extensions/annotate links to a checkout elsewhere, the way ~/Code/ultimate-extensions is linked.
+    const checkout = join(root, 'code/annotate')
+    mkdirSync(join(checkout, 'node_modules/@pierre/diffs'), { recursive: true })
+    writeFileSync(join(checkout, 'server.ts'), 'export {}')
+    symlinkSync(checkout, join(extensions, 'annotate'))
+    // An extension without dependencies gets no link.
+    mkdirSync(join(extensions, 'plain'))
+    writeFileSync(join(extensions, 'plain/server.ts'), 'export {}')
+    const project = join(root, 'project')
+    mkdirSync(project)
+    const home = join(root, 'test-home')
+    mkdirSync(home)
+
+    await testEnv(instance, { parent: { PATH: process.env.PATH }, home, project, userHome })
+
+    const copies = join(home, 'user/.ultimate/extensions')
+    assert.equal(lstatSync(join(copies, 'annotate')).isSymbolicLink(), false)
+    assert.equal(readlinkSync(join(copies, 'annotate/node_modules')), join(checkout, 'node_modules'))
+    assert.ok(existsSync(join(copies, 'annotate/node_modules/@pierre/diffs')))
+    assert.equal(existsSync(join(copies, 'plain/node_modules')), false)
+    // The private settings disable tailscale on top of the user's own; the real file stays as it was.
+    const settings = JSON.parse(readFileSync(join(home, 'user/.ultimate/settings.json'), 'utf8'))
+    assert.deepEqual(settings, { model: 'x', extensions: { enable: ['parallel'], disable: ['sounds', 'tailscale'] } })
+    assert.equal(
+      readFileSync(join(userHome, '.ultimate/settings.json'), 'utf8'),
+      JSON.stringify({ model: 'x', extensions: { enable: ['parallel'], disable: ['sounds'] } }),
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

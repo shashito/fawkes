@@ -97,10 +97,12 @@ but run with a home of their own, so they never confirm, upgrade or roll back th
   and `settings.json` copied, every other entry, logins included, linked back), a git guard that never pushes and
   moves only the preview's own branches, and `ULTIMATE_INSTANCE_OWNER`, which turns off what previews skip. The preview's branch and checkouts are removed after the run.
   On an Ultimate with `seedUserHome` (99960bb3 and later) the private user home copies `~/.ultimate/extensions`
-  without their `node_modules` (it skips `.git` and `node_modules` and dereferences links). So in the test run a user
-  extension with npm dependencies of its own fails to load, while live it
-  loads. That is harmless: a user or project extension's failure never blocks a confirm, and the test run ends early
-  only for a failed built-in facet (see "The hold and the confirm").
+  without their `node_modules` (it skips `.git` and `node_modules` and dereferences links). A web facet that cannot
+  resolve its own dependency fails the whole web build, so `/` answers 500 and the health check never passes; the
+  extension therefore links each copy's `node_modules` to the real extension's (its `realpath`), when the real one has
+  them (`test-env.ts`). It also adds `tailscale` to `extensions.disable` in the private `settings.json` (the real one
+  is never changed): the test run needs no tailnet URL, and a run killed before its cleanup would leave its spare port
+  served on the tailnet, which Fawkes then reads as `port_in_use`.
 
 In both phases it first links the generation's `node_modules/ultimate` to the generation itself (`own-code.ts`).
 Ultimate loads extensions through Vite, which resolves every package in the generation's `node_modules` from there

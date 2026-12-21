@@ -5,7 +5,7 @@
  * export.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
@@ -48,6 +48,41 @@ async function previewGit(instance: InstanceHelpers, project: string, home: stri
   return { common: await realpath(common), branch, config }
 }
 
+const missing = (error: NodeJS.ErrnoException) => {
+  if (error.code === 'ENOENT') return undefined
+  throw error
+}
+
+/**
+ * seedUserHome copies `~/.ultimate/extensions` without `node_modules`, and a user extension's web facet that imports
+ * its own dependency fails the whole web build, so the test run's `/` never answers. Each copy links the real
+ * extension's `node_modules` back, read-only in practice: the test run never installs into a user extension.
+ */
+async function linkExtensionModules(realUserHome: string, userHome: string) {
+  const copies = join(userHome, '.ultimate/extensions')
+  for (const entry of (await readdir(copies, { withFileTypes: true }).catch(missing)) ?? []) {
+    if (!entry.isDirectory()) continue
+    const copy = join(copies, entry.name, 'node_modules')
+    if (await lstat(copy).catch(missing)) continue
+    const real = await realpath(join(realUserHome, '.ultimate/extensions', entry.name, 'node_modules')).catch(missing)
+    if (real) await symlink(real, copy)
+  }
+}
+
+/**
+ * The test run needs no tailnet URL, and a run killed before its cleanup would leave its spare port served on the
+ * tailnet, which Fawkes then finds in use. Only the private copy of settings.json is changed.
+ */
+async function disableTailscale(userHome: string) {
+  const file = join(userHome, '.ultimate/settings.json')
+  const text = await readFile(file, 'utf8').catch(missing)
+  const settings = text ? JSON.parse(text) : {}
+  const extensions = (settings.extensions ??= {})
+  const disable: string[] = (extensions.disable ??= [])
+  if (!disable.includes('tailscale')) disable.push('tailscale')
+  await writeFile(file, `${JSON.stringify(settings, null, 2)}\n`)
+}
+
 /**
  * `home` is the storage copy Fawkes made (`{home}` in the test phase); the private user home goes inside it, so it is
  * removed with it. The project gets a branch of the preview's own prefix, the only kind the guard lets it move.
@@ -61,6 +96,8 @@ export async function testEnv(
   if (!existsSync(userHome)) {
     await mkdir(userHome, { recursive: true })
     await instance.seedUserHome(realUserHome, userHome)
+    await linkExtensionModules(realUserHome, userHome)
+    await disableTailscale(userHome)
   }
   await instance.linkHome(realUserHome, userHome)
   const env = instance.previewEnv(parent, {
