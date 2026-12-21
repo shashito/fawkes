@@ -50,18 +50,27 @@ export async function fawkesSettings(userHome: string): Promise<Record<string, u
 
 /** Without a setting the page gets 30 s to answer: a fresh generation's first page load takes up to about 20 s. */
 export const PAGE_TIMEOUT_DEFAULT = 30
+/** The longest delay Node's timers take (2^31 - 1 ms); `AbortSignal.timeout` throws on more, or on a fraction. */
+const TIMER_MAX = 2 ** 31 - 1
 
 /**
- * `fawkes.pageTimeout` in seconds, the time the confirm check and `health.ts` give the page to answer. A missing,
- * non-positive or non-number value, or a settings file it cannot read, is the default: a timeout must never keep a
- * generation from confirming itself.
+ * `fawkes.pageTimeout` as whole milliseconds, the time the confirm check and `health.ts` give the page to answer: the
+ * first of `folders` whose `.ultimate/settings.json` sets it wins, so a project folder before the user home overrides
+ * it. A non-positive or non-number value, or a settings file it cannot read, is the default: a timeout must never keep
+ * a generation from confirming itself.
  */
-export async function pageTimeout(userHome: string): Promise<number> {
-  const value = await fawkesSettings(userHome).then(
-    (settings) => settings.pageTimeout,
-    () => undefined,
-  )
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : PAGE_TIMEOUT_DEFAULT
+export async function pageTimeout(...folders: string[]): Promise<number> {
+  for (const folder of folders) {
+    const value = await fawkesSettings(folder).then(
+      (settings) => settings.pageTimeout,
+      () => undefined,
+    )
+    if (value === undefined) continue
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0)
+      return Math.min(TIMER_MAX, Math.max(1, Math.round(value * 1000)))
+    break
+  }
+  return PAGE_TIMEOUT_DEFAULT * 1000
 }
 
 /** The interval the user's settings file sets. */

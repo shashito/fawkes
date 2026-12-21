@@ -49,9 +49,10 @@ export async function mayConfirm(host: {
   extensions(): ExtensionInfo[]
   system(): { process: { url: string } }
   userHome: string
+  projectRoot: string
 }): Promise<Verdict> {
-  const seconds = await pageTimeout(host.userHome)
-  const page = await fetch(host.system().process.url, { signal: AbortSignal.timeout(seconds * 1000) }).then(
+  const timeout = await pageTimeout(host.projectRoot, host.userHome)
+  const page = await fetch(host.system().process.url, { signal: AbortSignal.timeout(timeout) }).then(
     (response) => response.status,
     (error: unknown) => String(error),
   )

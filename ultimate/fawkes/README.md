@@ -234,9 +234,10 @@ The confirm check (`confirm.ts`) and the manifest's `health.command` (`health.ts
 { "fawkes": { "pageTimeout": 30 } }
 ```
 
-It is read from `~/.ultimate/settings.json` at every check (`health.ts` finds the file under `ULTIMATE_USER_HOME`, else
-the home directory, as `start.ts` does). A value that is not a positive number, or a file it cannot read, is the
-default. The manifest's own timeouts (`deadline`, `health.timeout`) bound the whole wait and stay in the manifest.
+The confirm check reads it at every check from the project's `.ultimate/settings.json`, else from
+`~/.ultimate/settings.json`. `health.ts` reads the user's file only (under `ULTIMATE_USER_HOME`, else the home directory,
+as `start.ts` does): the manifest's environment does not name the project. A value that is not a positive number, or
+a file it cannot read, is the default; a fraction is rounded to whole milliseconds. The manifest's own timeouts (`deadline`, `health.timeout`) bound the whole wait and stay in the manifest.
 
 ## Releases
 

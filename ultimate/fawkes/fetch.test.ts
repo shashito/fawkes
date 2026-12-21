@@ -54,23 +54,38 @@ test('the interval is read from the user settings file, and none there is the de
   await assert.rejects(fetchEvery(home), /settings\.json is not valid JSON/)
 })
 
-test('the page timeout is read from the user settings file; a missing or bad one is the default', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'fkpage-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+test('the page timeout is whole milliseconds from the settings, the project over the user; a bad one is the default', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'fkpage-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const [home, project] = [join(root, 'home'), join(root, 'project')]
+  const fallback = PAGE_TIMEOUT_DEFAULT * 1000
   assert.equal(PAGE_TIMEOUT_DEFAULT, 30)
-  assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
-  mkdirSync(join(home, '.ultimate'))
-  const settings = (value: unknown) => writeFileSync(join(home, '.ultimate/settings.json'), JSON.stringify(value))
-  settings({ fawkes: { fetchEvery: '5m' } })
-  assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
-  settings({ fawkes: { pageTimeout: 45 } })
-  assert.equal(await pageTimeout(home), 45)
-  for (const bad of [0, -5, '45', null, true]) {
-    settings({ fawkes: { pageTimeout: bad } })
-    assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
+  assert.equal(await pageTimeout(project, home), fallback)
+  mkdirSync(join(home, '.ultimate'), { recursive: true })
+  mkdirSync(join(project, '.ultimate'), { recursive: true })
+  const settings = (folder: string, value: unknown) =>
+    writeFileSync(join(folder, '.ultimate/settings.json'), JSON.stringify(value))
+  settings(home, { fawkes: { fetchEvery: '5m' } })
+  assert.equal(await pageTimeout(home), fallback)
+  settings(home, { fawkes: { pageTimeout: 45 } })
+  assert.equal(await pageTimeout(project, home), 45_000)
+  settings(project, { fawkes: { pageTimeout: 60 } })
+  assert.equal(await pageTimeout(project, home), 60_000)
+  settings(project, {})
+  settings(home, { fawkes: { pageTimeout: 1.2345 } })
+  assert.equal(await pageTimeout(home), 1235)
+  assert.doesNotThrow(() => AbortSignal.timeout(1235))
+  settings(home, { fawkes: { pageTimeout: 1e12 } })
+  assert.equal(await pageTimeout(home), 2 ** 31 - 1)
+  assert.doesNotThrow(() => AbortSignal.timeout(2 ** 31 - 1))
+  settings(home, { fawkes: { pageTimeout: 1e-9 } })
+  assert.equal(await pageTimeout(home), 1)
+  for (const bad of [0, -5, '45', null, true, Number.POSITIVE_INFINITY]) {
+    settings(home, { fawkes: { pageTimeout: bad } })
+    assert.equal(await pageTimeout(home), fallback)
   }
   writeFileSync(join(home, '.ultimate/settings.json'), '{ "fawkes": ')
-  assert.equal(await pageTimeout(home), PAGE_TIMEOUT_DEFAULT)
+  assert.equal(await pageTimeout(home), fallback)
 })
 
 test('a fetch is due before the first, then once the interval passed since any host fetched, and never when off', () => {
