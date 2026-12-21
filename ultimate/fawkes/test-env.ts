@@ -110,5 +110,9 @@ export async function testEnv(
   })
   // previewEnv asks for any free port (0); the test checks the spare port Fawkes gave it.
   env.ULTIMATE_PORT = parent.ULTIMATE_PORT
+  // A trusted project's settings layer over the private disable, so a project that enables tailscale would still
+  // publish the test run; a missing CLI keeps it off the tailnet whatever the settings say (the extension then never
+  // falls back to the real one).
+  env.TAILSCALE_COMMAND = join(home, 'no-tailscale')
   return env
 }

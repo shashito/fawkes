@@ -101,7 +101,8 @@ but run with a home of their own, so they never confirm, upgrade or roll back th
   resolve its own dependency fails the whole web build, so `/` answers 500 and the health check never passes; the
   extension therefore links each copy's `node_modules` to the real extension's (its `realpath`), when the real one has
   them (`test-env.ts`). It also adds `tailscale` to `extensions.disable` in the private `settings.json` (the real one
-  is never changed): the test run needs no tailnet URL, and a run killed before its cleanup would leave its spare port
+  is never changed) and points `TAILSCALE_COMMAND` at a missing file, which the tailscale extension reads as not
+  installed, so a trusted project that enables it stays off the tailnet too: the test run needs no tailnet URL, and a run killed before its cleanup would leave its spare port
   served on the tailnet, which Fawkes then reads as `port_in_use`.
 
 In both phases it first links the generation's `node_modules/ultimate` to the generation itself (`own-code.ts`).

@@ -94,12 +94,14 @@ test('copied user extensions load their own dependencies, and the test run stays
     // An extension without dependencies gets no link.
     mkdirSync(join(extensions, 'plain'))
     writeFileSync(join(extensions, 'plain/server.ts'), 'export {}')
+    // A project that enables tailscale itself: its settings layer over the user's.
     const project = join(root, 'project')
-    mkdirSync(project)
+    mkdirSync(join(project, '.ultimate'), { recursive: true })
+    writeFileSync(join(project, '.ultimate/settings.json'), '{"extensions":{"enable":["tailscale"]}}')
     const home = join(root, 'test-home')
     mkdirSync(home)
 
-    await testEnv(instance, { parent: { PATH: process.env.PATH }, home, project, userHome })
+    const env = await testEnv(instance, { parent: { PATH: process.env.PATH }, home, project, userHome })
 
     const copies = join(home, 'user/.ultimate/extensions')
     assert.equal(lstatSync(join(copies, 'annotate')).isSymbolicLink(), false)
@@ -109,6 +111,9 @@ test('copied user extensions load their own dependencies, and the test run stays
     // The private settings disable tailscale on top of the user's own; the real file stays as it was.
     const settings = JSON.parse(readFileSync(join(home, 'user/.ultimate/settings.json'), 'utf8'))
     assert.deepEqual(settings, { model: 'x', extensions: { enable: ['parallel'], disable: ['sounds', 'tailscale'] } })
+    // ...and a missing CLI keeps it off the tailnet even where the project's enable wins.
+    assert.equal(env.TAILSCALE_COMMAND, join(home, 'no-tailscale'))
+    assert.equal(existsSync(env.TAILSCALE_COMMAND!), false)
     assert.equal(
       readFileSync(join(userHome, '.ultimate/settings.json'), 'utf8'),
       JSON.stringify({ model: 'x', extensions: { enable: ['parallel'], disable: ['sounds'] } }),
