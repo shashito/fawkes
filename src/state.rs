@@ -420,8 +420,9 @@ impl State {
         }
     }
 
-    /// The generations `prune` removes so that `keep` remain, oldest first: the rolled-back ones before any other,
-    /// so the last good generation before the permanent one stays to `switch` back to, then the oldest of the rest.
+    /// The generations `prune` removes so that `keep` remain, oldest first: the rolled-back ones and those that failed
+    /// their test before any other, so the last good generation before the permanent one stays to `switch` back to,
+    /// then the oldest of the rest.
     /// Never the permanent one, those of a transaction step (the one it switches to and the one it returns to: a
     /// rollback needs the code of the one and the snapshot of the other), nor one still staging. More than `keep`
     /// remain when those alone are more.
@@ -436,8 +437,8 @@ impl State {
         };
         let mut doomed: Vec<&Generation> =
             self.generations.iter().filter(|g| !protected(g)).collect();
-        // A stable sort: the rolled-back ones first, each group still oldest first.
-        doomed.sort_by_key(|g| g.state != GenState::RolledBack);
+        // A stable sort: the failed ones first, each group still oldest first.
+        doomed.sort_by_key(|g| !matches!(g.state, GenState::RolledBack | GenState::TestFailed));
         doomed.truncate(self.generations.len().saturating_sub(keep));
         self.generations
             .iter()
@@ -761,6 +762,21 @@ mod tests {
         // Only retired ones: the oldest go, as before.
         let state = settled(&[Retired, Retired, Permanent]);
         assert_eq!(state.prunable(2), ["g1"]);
+    }
+
+    #[test]
+    fn prune_removes_generations_that_failed_their_test_before_the_last_good_one() {
+        use GenState::{Permanent, Retired, RolledBack, TestFailed};
+        // g1 retired (the last good one), g2 permanent, g3 failed its test: g3 goes, g1 stays.
+        let mut state = settled(&[Retired, Permanent, TestFailed]);
+        state.permanent = Some("g2".into());
+        assert_eq!(state.prunable(2), ["g3"]);
+        assert_eq!(state.prunable(1), ["g1", "g3"]);
+
+        // Failed tests and rollbacks go together, oldest first, before any retired one.
+        let state = settled(&[Retired, TestFailed, RolledBack, TestFailed, Permanent]);
+        assert_eq!(state.prunable(2), ["g2", "g3", "g4"]);
+        assert_eq!(state.prunable(3), ["g2", "g3"]);
     }
 
     #[test]
