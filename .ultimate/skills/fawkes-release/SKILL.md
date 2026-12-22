@@ -28,9 +28,10 @@ in `~/.fawkes`. It prints:
 
 ## Who acts
 
-The skill only reads. Pushing, tagging and releasing belong to the user: give them the **Next** commands and stop.
-Run one yourself only when the user handed it over in this conversation ("you can release", "push it"), and only
-what they handed over.
+The skill only reads, except for the release itself: Ashley's standing order (Dec 22, "always tag it for me") is
+that once he approves a version bump, @ultimate pushes main and runs `just release yes` itself after the bump lands,
+without asking again. Everything else (a push without a bump, a rerun of a job that ran and failed) still belongs to
+him: give him the **Next** commands and stop.
 
 The exception is a job that never got a runner. GitHub cancels a job that waited about 15 minutes for one, and it
 completes with an empty `runner_name`; this first hit the macOS job of CI for 0.1.7 (run 44327291064). Ashley gave a
