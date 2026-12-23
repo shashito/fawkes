@@ -58,13 +58,13 @@ Check each against `git diff <old>..<new> -- <path>` and `git log`:
    resolves every package in the generation's `node_modules` from there (`resolve.dedupe` in
    `server/vite-extensions.ts`). A commit that changes that dedupe, how extensions are loaded, or that ships a
    real `node_modules/ultimate` (a folder: the generation then fails to start) breaks it.
-6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts` as it was before v2; v2 deletes it (its
-   constants and `CHAPTER_NAME` now live in `server/migrate-v2.ts`, for the one-time migration) and keeps only
-   the home's two databases, and the hooks keep chapter support for kept generations from before. They copy
+6. **Storage:** the hooks (`storage.ts`) follow `lib/chapters.ts` as it was before v2; v2 deletes it and keeps only
+   the home's two databases (since 62e250ce `server/pre-v2.ts` refuses to start on a home from before v2: one with
+   `chapters.json`, `v2-migration.json`, or unfinished tasks of a removed kind), and the hooks keep chapter support for kept generations from before. They copy
    `state.sqlite` and `trace.sqlite` of the home and of each `chapters/<name>/`, plus `chapters.json`
    (`CHAPTERS_FILE`) and `pending-chapter.json` (`PENDING_CHAPTER`), and count a folder as a chapter by
    `CHAPTER_NAME`, a copy of Ultimate's own `NAME` rule. Compare `<new>`'s storage layout (`server/harness.ts`, and
-   `server/migrate-v2.ts`) with `storage.ts`: a changed name rule, `chapterFiles` naming other
+   `server/pre-v2.ts`) with `storage.ts`: a changed name rule, `chapterFiles` naming other
    files, another chapters file or layout, a storage migration (a Pi Durable upgrade, a schema change), or a new file
    in the home that holds state a rollback must restore each needs the hooks changed with it. A Pi Durable schema bump
    is one-way: the new generation migrates the store the first time it opens it, and an older Ultimate refuses the
