@@ -1189,6 +1189,10 @@ fn a_test_copy_hook_that_hangs_is_ended_with_its_group_and_leaves_no_copy() {
 /// the test would otherwise pass or fail on that test's files.
 #[test]
 fn a_test_home_that_cannot_be_cleared_fails_the_test_before_anything_runs() {
+    if rustix::process::geteuid().is_root() {
+        eprintln!("skipped: root clears a directory whatever its mode");
+        return;
+    }
     let mut h = Harness::new("");
     h.edit_manifest(
         "test_copy = \"node",

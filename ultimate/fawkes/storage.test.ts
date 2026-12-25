@@ -352,6 +352,9 @@ test('an index that does not name every fixed file is refused, so it cannot dele
 
 // ------------------------------------------------ unreadable storage
 
+/** For the tests that make a directory unreadable by its mode, which does not stop root. */
+const modes = { skip: process.getuid?.() === 0 && 'root reads a directory whatever its mode' }
+
 /** Run `body` while the directory `path` has mode `locked`, then give it back 0700, so the world can be removed. */
 function whileMode<T>(path: string, locked: number, body: () => T) {
   chmodSync(path, locked)
@@ -362,7 +365,7 @@ function whileMode<T>(path: string, locked: number, body: () => T) {
   }
 }
 
-test('an unreadable chapters directory fails the snapshot and the test copy: it never counts as no chapters', async () => {
+test('an unreadable chapters directory fails the snapshot and the test copy: it never counts as no chapters', modes, async () => {
   await world(({ home, snap, copy }) => {
     const chapter = chapterFile(home, 'first', 'state.sqlite')
     walDatabase(chapter, 3).close()
@@ -385,7 +388,7 @@ test('an unreadable chapters directory fails the snapshot and the test copy: it 
   })
 })
 
-test('a state.sqlite that cannot be looked up fails the snapshot and the test copy: it never counts as absent', async () => {
+test('a state.sqlite that cannot be looked up fails the snapshot and the test copy: it never counts as absent', modes, async () => {
   await world(({ home, snap, copy }) => {
     // Behind a link, so that only the lookup of this file fails and not the listing of the chapters too.
     const elsewhere = join(home, 'elsewhere')
@@ -471,7 +474,28 @@ test('a chapter folder that is a link is refused by name, never skipped', async 
   })
 })
 
-test('a restore into a home whose chapters cannot be listed fails before it changes a file', async () => {
+test('a link to a plain file under chapters/ is not a chapter and is ignored, as the file itself would be', async () => {
+  await world(({ home, snap, copy }) => {
+    const chapter = chapterFile(home, 'first', 'state.sqlite')
+    walDatabase(chapter, 3).close()
+    writeFileSync(join(home, 'notes.txt'), 'x')
+    symlinkSync(join(home, 'notes.txt'), join(home, 'chapters', 'notes'))
+    for (const args of [['snapshot', home, snap], ['test-copy', home, copy], ['restore', snap, home]]) {
+      const done = hook(...args)
+      assert.equal(done.status, 0, `${args[0]}: ${done.stderr}`)
+    }
+    assert.equal(count(chapter), 3)
+    assert.equal(readFileSync(join(home, 'chapters', 'notes'), 'utf8'), 'x')
+
+    // With its target gone, nothing says it was not a chapter.
+    rmSync(join(home, 'notes.txt'))
+    const refused = hook('snapshot', home, snap)
+    assert.equal(refused.status, 1)
+    assert.ok(refused.stderr.includes(join(home, 'chapters', 'notes')), refused.stderr)
+  })
+})
+
+test('a restore into a home whose chapters cannot be listed fails before it changes a file', modes, async () => {
   await world(({ home, snap }) => {
     const state = join(home, 'state.sqlite')
     const chapter = chapterFile(home, 'first', 'state.sqlite')

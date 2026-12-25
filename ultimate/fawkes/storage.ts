@@ -102,6 +102,8 @@ const pathExists = (path: string) =>
 
 const isFile = (path: string) => unlessAbsent(path, false, () => statSync(path).isFile())
 
+const isDirectory = (path: string) => unlessAbsent(path, false, () => statSync(path).isDirectory())
+
 /** Sync the directory of `path`, so a rename into it survives a power loss too. */
 function syncDirectory(path: string) {
   const fd = openSync(dirname(path), 'r')
@@ -196,14 +198,14 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * The chapter directories of `home`: those under `chapters/` with a valid name; anything else there is not ours. A
- * link with a chapter's name is refused: Ultimate opens the chapter behind it, so skipping it would lose it silently.
+ * link to a folder is refused: Ultimate opens the chapter behind it, so skipping it would lose it silently.
  */
 function chapterNames(home: string) {
   const chapters = join(home, 'chapters')
   const entries = unlessAbsent(chapters, [], () => readdirSync(chapters, { withFileTypes: true })).filter((entry) =>
     CHAPTER_NAME.test(entry.name),
   )
-  const link = entries.find((entry) => entry.isSymbolicLink())
+  const link = entries.find((entry) => entry.isSymbolicLink() && isDirectory(join(chapters, entry.name)))
   if (link) {
     throw new Error(`${join(chapters, link.name)} is a link; a chapter must be a folder of its own, so move it there`)
   }
