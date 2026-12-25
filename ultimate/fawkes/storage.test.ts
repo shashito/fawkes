@@ -409,6 +409,68 @@ test('a state.sqlite that cannot be looked up fails the snapshot and the test co
   })
 })
 
+test('a home that is gone, as on an unmounted volume, fails the snapshot and the test copy', async () => {
+  await world(({ home, snap, copy }) => {
+    walDatabase(join(home, 'state.sqlite'), 3).close()
+    const away = `${home}.away`
+    renameSync(home, away)
+    for (const failed of [hook('snapshot', home, snap), hook('test-copy', home, copy)]) {
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.ok(failed.stderr.includes(home), failed.stderr)
+    }
+    renameSync(away, home)
+    assert.match(hook('restore', snap, home).stderr, /no usable snapshot/)
+    assert.equal(count(join(home, 'state.sqlite')), 3)
+  })
+})
+
+test('a link whose target is gone fails the snapshot and the test copy: the link is there, so its data is not absent', async () => {
+  for (const name of ['state.sqlite', 'chapters']) {
+    await world(({ home, snap, copy }) => {
+      const volume = join(home, 'volume')
+      const database = name === 'chapters' ? 'chapters/first/state.sqlite' : name
+      mkdirSync(dirname(join(volume, database)), { recursive: true })
+      walDatabase(join(volume, database), 3).close()
+      symlinkSync(join(volume, name), join(home, name))
+      assert.equal(hook('snapshot', home, snap).status, 0)
+
+      renameSync(volume, `${volume}.away`)
+      for (const failed of [hook('snapshot', home, snap), hook('test-copy', home, copy)]) {
+        assert.equal(failed.status, 1, `${name}: ${failed.stderr}`)
+        assert.ok(failed.stderr.includes(join(home, name)), failed.stderr)
+      }
+      renameSync(`${volume}.away`, volume)
+      assert.match(hook('restore', snap, home).stderr, /no usable snapshot/)
+      assert.equal(count(join(home, database)), 3)
+    })
+  }
+})
+
+test('a chapter folder that is a link is refused by name, never skipped', async () => {
+  await world(({ home, snap, copy }) => {
+    const state = join(home, 'state.sqlite')
+    walDatabase(state, 1).close()
+    assert.equal(hook('snapshot', home, snap).status, 0)
+    walDatabase(join(home, 'trace.sqlite'), 1).close()
+
+    const real = join(home, 'elsewhere')
+    mkdirSync(real)
+    walDatabase(join(real, 'state.sqlite'), 3).close()
+    mkdirSync(join(home, 'chapters'))
+    const link = join(home, 'chapters', 'first')
+    symlinkSync(real, link)
+    // The restore first: the snapshots that follow remove the index it needs.
+    for (const args of [['restore', snap, home], ['snapshot', home, snap], ['test-copy', home, copy]]) {
+      const refused = hook(...args)
+      assert.equal(refused.status, 1, `${args[0]}: ${refused.stderr}`)
+      assert.ok(refused.stderr.includes(link), refused.stderr)
+    }
+    assert.equal(existsSync(join(snap, 'index.json')), false)
+    assert.equal(count(join(real, 'state.sqlite')), 3)
+    assert.ok(existsSync(join(home, 'trace.sqlite')), 'the refused restore removed a file')
+  })
+})
+
 test('a restore into a home whose chapters cannot be listed fails before it changes a file', async () => {
   await world(({ home, snap }) => {
     const state = join(home, 'state.sqlite')

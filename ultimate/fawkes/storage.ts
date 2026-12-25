@@ -11,14 +11,15 @@
  *
  * A restore also removes a chapter database that did not exist when the snapshot was taken, as it does for a
  * top-level file that was absent: a newer generation's data must not stay behind for the old one to open. So a file
- * counts as absent only when the system says it does not exist (`ENOENT`); any other error fails the command, or a
- * later restore would delete a live file the snapshot could not read.
+ * counts as absent only when nothing is there (`ENOENT`, and no link whose target is gone) in a home that exists.
+ * Anything else fails the command, or a later restore would delete a live file the snapshot could not read.
  */
 import {
   chmodSync,
   closeSync,
   copyFileSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -68,12 +69,27 @@ const remove = (path: string) => rmSync(path, { force: true })
 
 const modeOf = (path: string) => statSync(path).mode & 0o777
 
-/** What `read` finds at `path`, or `absent` when nothing is there; any other error is thrown, naming the path. */
+const isMissing = (error: unknown) => (error as { code?: unknown } | null)?.code === 'ENOENT'
+
+/** Whether `path` itself is a link, wherever it points. */
+function isLink(path: string) {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch (error) {
+    if (isMissing(error)) return false
+    throw error
+  }
+}
+
+/**
+ * What `read` finds at `path`, or `absent` when nothing is there; any other error is thrown, naming the path. A link
+ * whose target is gone (on an unmounted volume, say) is an error too: its data may come back.
+ */
 function unlessAbsent<T>(path: string, absent: T, read: () => T): T {
   try {
     return read()
   } catch (error) {
-    if ((error as { code?: unknown } | null)?.code === 'ENOENT') return absent
+    if (isMissing(error) && !isLink(path)) return absent
     throw new Error(`cannot read ${path}: ${message(error)}`)
   }
 }
@@ -178,20 +194,31 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 // ------------------------------------------------ chapters
 
-/** The chapter directories of `home`: those under `chapters/` with a valid name; anything else there is not ours. */
+/**
+ * The chapter directories of `home`: those under `chapters/` with a valid name; anything else there is not ours. A
+ * link with a chapter's name is refused: Ultimate opens the chapter behind it, so skipping it would lose it silently.
+ */
 function chapterNames(home: string) {
   const chapters = join(home, 'chapters')
-  return unlessAbsent(chapters, [], () => readdirSync(chapters, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory() && CHAPTER_NAME.test(entry.name))
-    .map((entry) => entry.name)
+  const entries = unlessAbsent(chapters, [], () => readdirSync(chapters, { withFileTypes: true })).filter((entry) =>
+    CHAPTER_NAME.test(entry.name),
+  )
+  const link = entries.find((entry) => entry.isSymbolicLink())
+  if (link) {
+    throw new Error(`${join(chapters, link.name)} is a link; a chapter must be a folder of its own, so move it there`)
+  }
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
 }
 
 /** The chapter databases a home may hold, present or not, for every chapter directory that exists. */
 const chapterDatabases = (home: string) =>
   chapterNames(home).flatMap((chapter) => CHAPTER_DATABASES.map((file) => `chapters/${chapter}/${file}`))
 
-/** Every storage file a home may hold, present or not. */
-const storageNames = (home: string) => [...FILES, ...chapterDatabases(home)]
+/** Every storage file the home may hold, present or not. The home must be there: without it, all would look absent. */
+function storageNames(home: string) {
+  if (!pathExists(home)) throw new Error(`the home ${home} does not exist`)
+  return [...FILES, ...chapterDatabases(home)]
+}
 
 /** A relative name the index may hold: a fixed file, or a database of one chapter. */
 function isStorageName(name: string) {
@@ -215,7 +242,12 @@ function snapshot(home: string, dir: string) {
     else for (const stale of filesOf(name, join(dir, name))) remove(stale)
     return { name, present, mode: present ? modeOf(join(dir, name)) : 0 }
   })
-  writeAtomic(index, JSON.stringify({ files: entries }, null, 2))
+  try {
+    writeAtomic(index, JSON.stringify({ files: entries }, null, 2))
+  } catch (error) {
+    remove(index)
+    throw error
+  }
 }
 
 /** Read and check the whole snapshot, so that a restore touches nothing unless it can finish. */

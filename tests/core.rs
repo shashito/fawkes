@@ -1211,11 +1211,13 @@ fn a_test_home_that_cannot_be_cleared_fails_the_test_before_anything_runs() {
 
     // The mode goes back before anything is asserted, so the harness can remove its directory.
     set_mode(0o500);
-    let (exit, error) = h.fk(&["test", "g1"]);
+    let output = h.cli().args(["test", "g1"]).output();
     set_mode(0o700);
+    let output = output.unwrap();
+    let error: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
-        (exit, error["code"].as_str()),
-        (1, Some("storage_failed")),
+        (output.status.code(), error["code"].as_str()),
+        (Some(1), Some("storage_failed")),
         "{error}"
     );
     let message = error["message"].as_str().unwrap();
