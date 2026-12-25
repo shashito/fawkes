@@ -1185,6 +1185,50 @@ fn a_test_copy_hook_that_hangs_is_ended_with_its_group_and_leaves_no_copy() {
     assert_eq!(h.generation("g1")["state"], "staged");
 }
 
+/// A test home left by an earlier test that cannot be cleared fails the test before the copy hook or the app runs:
+/// the test would otherwise pass or fail on that test's files.
+#[test]
+fn a_test_home_that_cannot_be_cleared_fails_the_test_before_anything_runs() {
+    let mut h = Harness::new("");
+    h.edit_manifest(
+        "test_copy = \"node",
+        "test_copy = \"touch {state}/copied && node",
+    );
+    h.edit_manifest(
+        r#"start = "node app.js""#,
+        r#"start = "touch {state}/started && exec node app.js""#,
+    );
+    h.commit("v1", "confirm");
+    h.start_daemon();
+    h.ok(&["stage", "v1"]);
+    let test_home = h.dir.join("s/generations/g1/test-home");
+    let locked = test_home.join("locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(locked.join("left"), "").unwrap();
+    let set_mode = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+
+    // The mode goes back before anything is asserted, so the harness can remove its directory.
+    set_mode(0o500);
+    let (exit, error) = h.fk(&["test", "g1"]);
+    set_mode(0o700);
+    assert_eq!(
+        (exit, error["code"].as_str()),
+        (1, Some("storage_failed")),
+        "{error}"
+    );
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("generations/g1/test-home"), "{message}");
+    assert!(!h.dir.join("s/copied").exists(), "the copy hook ran");
+    assert!(!h.dir.join("s/started").exists(), "the app ran");
+    assert_eq!(h.generation("g1")["state"], "staged");
+
+    // The generation is as it was, and its next test starts afresh.
+    assert_eq!(h.ok(&["test", "g1"])["state"], "tested");
+    assert!(!test_home.exists());
+}
+
 /// The storage hooks run from the permanent generation's worktree (the repository before the first confirm), never
 /// from the generation being switched to or rolled back.
 #[test]

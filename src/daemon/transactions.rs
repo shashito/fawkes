@@ -114,6 +114,14 @@ pub(super) fn check_prune(m: &Manifest) -> R<usize> {
         })
 }
 
+/// Remove `dir`, so that what is made there next starts empty; one that is not there is fine.
+fn clear(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        cleared => cleared,
+    }
+}
+
 /// Removes a directory when dropped, on every way out of the function that made it. Best effort: a directory that
 /// cannot be removed is no reason to change the answer.
 struct RemoveOnDrop<'a>(&'a Path);
@@ -508,11 +516,10 @@ impl Daemon {
     /// way: it must neither mix with this one nor be what a `restore` added later puts back.
     fn snapshot(&self, out: &mut Out, m: &Manifest, id: &str) -> R<()> {
         let dir = self.paths.snapshot(id);
-        let fresh = match std::fs::remove_dir_all(&dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ if m.hooks.snapshot.is_some() => std::fs::create_dir_all(&dir),
-            _ => Ok(()),
-        };
+        let fresh = clear(&dir).and_then(|()| match m.hooks.snapshot {
+            Some(_) => std::fs::create_dir_all(&dir),
+            None => Ok(()),
+        });
         fresh.map_err(|e| {
             err(
                 ErrorCode::StorageFailed,
@@ -598,18 +605,19 @@ impl Daemon {
                 .about(id)
             })?;
         let test_home = self.paths.test_home(id);
-        let _ = std::fs::remove_dir_all(&test_home);
-        let test_home_guard = RemoveOnDrop(&test_home);
-        std::fs::create_dir_all(&test_home).map_err(|e| {
+        // An earlier test's files would decide this one's result, so a test home that cannot be cleared fails it.
+        let fresh = clear(&test_home).and_then(|()| std::fs::create_dir_all(&test_home));
+        fresh.map_err(|e| {
             err(
                 ErrorCode::StorageFailed,
                 format!(
-                    "cannot create {} for the test of {id}: {e}",
+                    "cannot make {} afresh for the test of {id}: {e}; {id} is unchanged, remove that directory and run `fawkes test {id}` again",
                     test_home.display()
                 ),
             )
             .about(id)
         })?;
+        let test_home_guard = RemoveOnDrop(&test_home);
         // Without hooks the test home stays empty: never the live one, which the test must not touch.
         let with = match &m.hooks.test_copy {
             Some(test_copy) => {

@@ -10,7 +10,9 @@
  * The two JSON files are plain files: Ultimate writes them by rename, so a file copy of a live one is whole.
  *
  * A restore also removes a chapter database that did not exist when the snapshot was taken, as it does for a
- * top-level file that was absent: a newer generation's data must not stay behind for the old one to open.
+ * top-level file that was absent: a newer generation's data must not stay behind for the old one to open. So a file
+ * counts as absent only when the system says it does not exist (`ENOENT`); any other error fails the command, or a
+ * later restore would delete a live file the snapshot could not read.
  */
 import {
   chmodSync,
@@ -65,6 +67,24 @@ const filesOf = (name: string, path: string) => (isDatabase(name) ? withCompanio
 const remove = (path: string) => rmSync(path, { force: true })
 
 const modeOf = (path: string) => statSync(path).mode & 0o777
+
+/** What `read` finds at `path`, or `absent` when nothing is there; any other error is thrown, naming the path. */
+function unlessAbsent<T>(path: string, absent: T, read: () => T): T {
+  try {
+    return read()
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === 'ENOENT') return absent
+    throw new Error(`cannot read ${path}: ${message(error)}`)
+  }
+}
+
+const pathExists = (path: string) =>
+  unlessAbsent(path, false, () => {
+    statSync(path)
+    return true
+  })
+
+const isFile = (path: string) => unlessAbsent(path, false, () => statSync(path).isFile())
 
 /** Sync the directory of `path`, so a rename into it survives a power loss too. */
 function syncDirectory(path: string) {
@@ -160,13 +180,10 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** The chapter directories of `home`: those under `chapters/` with a valid name; anything else there is not ours. */
 function chapterNames(home: string) {
-  try {
-    return readdirSync(join(home, 'chapters'), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && CHAPTER_NAME.test(entry.name))
-      .map((entry) => entry.name)
-  } catch {
-    return []
-  }
+  const chapters = join(home, 'chapters')
+  return unlessAbsent(chapters, [], () => readdirSync(chapters, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && CHAPTER_NAME.test(entry.name))
+    .map((entry) => entry.name)
 }
 
 /** The chapter databases a home may hold, present or not, for every chapter directory that exists. */
@@ -243,6 +260,10 @@ function plan(dir: string): Plan {
  */
 function restore(dir: string, home: string) {
   const entries = plan(dir)
+  // A chapter database the snapshot did not know was made by the generation being rolled back. Listed before the
+  // first change, since a home whose chapters cannot be listed fails the restore.
+  const known = new Set(entries.map((entry) => entry.name))
+  const appeared = chapterDatabases(home).filter((name) => !known.has(name))
   for (const { name, present, mode } of entries) {
     const live = join(home, name)
     if (!present) {
@@ -255,11 +276,7 @@ function restore(dir: string, home: string) {
       for (const stale of filesOf(name, live).slice(1)) remove(stale)
     })
   }
-  // A chapter database the snapshot did not know was made by the generation being rolled back.
-  const known = new Set(entries.map((entry) => entry.name))
-  for (const name of chapterDatabases(home)) {
-    if (!known.has(name)) for (const path of withCompanions(join(home, name))) remove(path)
-  }
+  for (const name of appeared) for (const path of withCompanions(join(home, name))) remove(path)
 }
 
 /** Copy each storage file present in `home` to `dest`, while the app may be writing. */
@@ -270,23 +287,6 @@ function testCopy(home: string, dest: string) {
 }
 
 // ------------------------------------------------ main
-
-function pathExists(path: string) {
-  try {
-    statSync(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
-const isFile = (path: string) => {
-  try {
-    return statSync(path).isFile()
-  } catch {
-    return false
-  }
-}
 
 const [command, from, to, ...rest] = process.argv.slice(2)
 const commands: Record<string, (from: string, to: string) => void> = {

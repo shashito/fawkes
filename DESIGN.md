@@ -150,11 +150,12 @@ tested ──adopt (a first daemon start, `adopt = true`)──▶ permanent
   staging the same commit again to pick up a changed install environment (a new toolchain, a changed `install`
   command or `[env]`) returns the old build; `prune` it (or stage another commit) to build anew.
 - **tested:** started on a spare port with a test home of its own and passed the health check. The test home is
-  created empty, and the `test_copy` hook (see Hooks) fills it with a copy of the storage before the app starts; a
-  hook that fails fails the test with `storage_failed` and leaves the generation as it was. Without hooks the app
-  starts on the empty home, never on the live one. The spare port is the first in `spare_ports` that is free on both
-  `127.0.0.1` and `0.0.0.0`; a test that fails while another process holds its port afterwards is `port_in_use` and
-  leaves the generation as it was. Only a tested generation can be switched to.
+  created empty, and the `test_copy` hook (see Hooks) fills it with a copy of the storage before the app starts. A
+  hook that fails, or an earlier test's home that cannot be cleared (neither the hook nor the app runs then), fails
+  the test with `storage_failed` and leaves the generation as it was. Without hooks the app starts on the empty home,
+  never on the live one. The spare port is the first in `spare_ports` that is free on both `127.0.0.1` and `0.0.0.0`;
+  a test that fails while another process holds its port afterwards is `port_in_use` and leaves the generation as it
+  was. Only a tested generation can be switched to.
 - **current:** live, not yet confirmed. A confirm deadline runs (Junos `commit confirmed`).
 - **permanent:** confirmed by the app (RAUC/Mender mark-good), or adopted: a first daemon start with `adopt = true`
   makes its tested HEAD permanent without a switch (Adopt), and its `confirmed_at` is the time of that. Exactly one
@@ -627,15 +628,18 @@ shell command run via `/bin/sh -c`, with `{home}` the live home:
 - `test_copy`: at a test, before the app starts, into `{test_home}`, which is empty and is the `{home}` the test run
   gets. The live app may be running and writing meanwhile.
 
+A hook must **fail when it cannot read a file**, and count one as absent only when it does not exist: a `restore`
+deletes what its snapshot recorded as absent, so a read error taken for absence would delete live data at a rollback.
+
 A hook runs in the **permanent generation's worktree** (`{code}`), or in `repo` before the first confirm; never in
 the generation being tested, switched to or rolled back, so code under suspicion never decides how storage is
 copied or restored. A hook that names an absolute path (as Ultimate's do) runs the same code from any of them. Each
 runs in its own process group through the bounded runner above, for at most `hooks.timeout` seconds (default 600),
 and its output goes to `generations/<id>/logs/hooks.log`. A hook that exits non-zero or times out fails its step
-with `storage_failed`, which means "a storage hook failed": the test fails and the generation stays as it was, the
-switch does not happen (Switch), or the restore fails and the app stays stopped (Rollback). `snapshot` and `restore`
-are tracked in `hook.pid`, `test_copy` in `step.pid`, so a stopping daemon kills them and the next one stops a hook
-the last one left.
+with `storage_failed` (as does a snapshot directory or test home Fawkes cannot make afresh): the test fails and the
+generation stays as it was, the switch does not happen (Switch), or the restore fails and the app stays stopped
+(Rollback). `snapshot` and `restore` are tracked in `hook.pid`, `test_copy` in `step.pid`, so a stopping daemon kills
+them and the next one stops a hook the last one left.
 
 **An app without hooks gets a code-only rollback.** The old generation then starts on whatever storage the failed one
 left, migrations included, and every test starts on an empty home, never the live one. Fawkes never copies the

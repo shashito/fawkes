@@ -15,6 +15,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -346,6 +347,99 @@ test('an index that does not name every fixed file is refused, so it cannot dele
     assert.notEqual(refused.status, 0)
     assert.match(refused.stderr, /corrupt snapshot index.*does not name chapters\.json, pending-chapter\.json/)
     assert.equal(count(chapter), 3)
+  })
+})
+
+// ------------------------------------------------ unreadable storage
+
+/** Run `body` while the directory `path` has mode `locked`, then give it back 0700, so the world can be removed. */
+function whileMode<T>(path: string, locked: number, body: () => T) {
+  chmodSync(path, locked)
+  try {
+    return body()
+  } finally {
+    chmodSync(path, 0o700)
+  }
+}
+
+test('an unreadable chapters directory fails the snapshot and the test copy: it never counts as no chapters', async () => {
+  await world(({ home, snap, copy }) => {
+    const chapter = chapterFile(home, 'first', 'state.sqlite')
+    walDatabase(chapter, 3).close()
+    // The index of an earlier snapshot must not survive the failed one either.
+    assert.equal(hook('snapshot', home, snap).status, 0)
+
+    const chapters = join(home, 'chapters')
+    // Traversable but not listable: its files are there, and only the listing fails.
+    const [snapshotted, copied] = whileMode(chapters, 0o100, () => [
+      hook('snapshot', home, snap),
+      hook('test-copy', home, copy),
+    ])
+    for (const failed of [snapshotted, copied]) {
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.ok(failed.stderr.includes(chapters), failed.stderr)
+    }
+    assert.equal(existsSync(join(snap, 'index.json')), false)
+    assert.match(hook('restore', snap, home).stderr, /no usable snapshot/)
+    assert.equal(count(chapter), 3)
+  })
+})
+
+test('a state.sqlite that cannot be looked up fails the snapshot and the test copy: it never counts as absent', async () => {
+  await world(({ home, snap, copy }) => {
+    // Behind a link, so that only the lookup of this file fails and not the listing of the chapters too.
+    const elsewhere = join(home, 'elsewhere')
+    mkdirSync(elsewhere)
+    const state = join(home, 'state.sqlite')
+    symlinkSync(join(elsewhere, 'state.sqlite'), state)
+    walDatabase(join(elsewhere, 'state.sqlite'), 3).close()
+    assert.equal(hook('snapshot', home, snap).status, 0)
+
+    const [snapshotted, copied] = whileMode(elsewhere, 0o600, () => [
+      hook('snapshot', home, snap),
+      hook('test-copy', home, copy),
+    ])
+    for (const failed of [snapshotted, copied]) {
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.ok(failed.stderr.includes(state), failed.stderr)
+    }
+    assert.equal(existsSync(join(snap, 'index.json')), false)
+    assert.match(hook('restore', snap, home).stderr, /no usable snapshot/)
+    assert.equal(count(state), 3)
+  })
+})
+
+test('a restore into a home whose chapters cannot be listed fails before it changes a file', async () => {
+  await world(({ home, snap }) => {
+    const state = join(home, 'state.sqlite')
+    const chapter = chapterFile(home, 'first', 'state.sqlite')
+    walDatabase(state, 1).close()
+    walDatabase(chapter, 1).close()
+    writeFileSync(join(home, 'chapters.json'), chaptersJson('first'))
+    assert.equal(hook('snapshot', home, snap).status, 0)
+
+    // What the failed generation left: each differs from the snapshot, and one file is new.
+    for (const path of [state, chapter]) {
+      rmSync(path)
+      walDatabase(path, 5).close()
+    }
+    writeFileSync(join(home, 'chapters.json'), chaptersJson('later'))
+    writeFileSync(join(home, 'pending-chapter.json'), '{"to":"next"}')
+
+    const chapters = join(home, 'chapters')
+    const failed = whileMode(chapters, 0o300, () => hook('restore', snap, home))
+    assert.equal(failed.status, 1, failed.stderr)
+    assert.ok(failed.stderr.includes(chapters), failed.stderr)
+    assert.equal(count(state), 5)
+    assert.equal(count(chapter), 5)
+    assert.equal(readFileSync(join(home, 'chapters.json'), 'utf8'), chaptersJson('later'))
+    assert.equal(readFileSync(join(home, 'pending-chapter.json'), 'utf8'), '{"to":"next"}')
+
+    // Readable again, the same restore goes through.
+    assert.equal(hook('restore', snap, home).status, 0)
+    assert.equal(count(state), 1)
+    assert.equal(count(chapter), 1)
+    assert.equal(existsSync(join(home, 'pending-chapter.json')), false)
   })
 })
 

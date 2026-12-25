@@ -420,6 +420,10 @@ test_copy = "node /path/to/fawkes/ultimate/fawkes/storage.ts test-copy {home} {t
   still only in the `-wal` too, and the two JSON files into the test home, so the test run opens the chapter the
   next live start would.
 
+A file or `chapters/` counts as absent only when it does not exist. Any other error reading it (a permission, an I/O
+error) fails the command with the path: a snapshot then leaves no `index.json`, so no restore can use it, and a
+restore that cannot list the home's chapters fails with nothing touched.
+
 A database is copied with `VACUUM INTO` (one read transaction, waiting up to 10 s for a lock), never with a file copy
 of a live database, which loses the `-wal`; only a restore copies the snapshot's finished file as it is. The two JSON
 files are a plain copy: Ultimate writes them by rename, so they are whole. Each copy keeps the mode of its source, a
