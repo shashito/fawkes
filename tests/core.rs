@@ -4651,21 +4651,33 @@ fn reexec_all_moves_the_supervisor_and_every_daemon_keeping_every_pid() {
 
     // g1 may confirm itself before the health check of its switch has finished, and a daemon refuses `reexec` with
     // `busy` until then.
-    let mut all = Value::Null;
-    h.wait("reexec --all to move everything", 30, || {
+    let give_up = Instant::now() + Duration::from_secs(30);
+    let all = loop {
         let (code, stdout) = fk_all(&h, &["reexec", "--all", "--json"]);
-        all = serde_json::from_str(&stdout).unwrap();
-        let errors = all["apps"]
+        let all: Value = serde_json::from_str(&stdout).unwrap();
+        for moved in all["apps"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|app| &app["error"]);
+            .chain([&all["supervisor"]])
+        {
+            let error = &moved["error"];
+            assert!(
+                error.is_null() || error["code"] == "busy",
+                "{all}\n{}",
+                supervisor_logs(&h)
+            );
+        }
+        if code == 0 {
+            break all;
+        }
         assert!(
-            errors.filter(|e| !e.is_null()).all(|e| e["code"] == "busy"),
-            "{all}"
+            Instant::now() < give_up,
+            "timed out waiting for reexec --all to move everything: {all}\n{}",
+            supervisor_logs(&h)
         );
-        code == 0
-    });
+        std::thread::sleep(Duration::from_millis(50));
+    };
     assert_eq!(all["supervisor"]["error"], Value::Null, "{all}");
     assert_eq!(all["supervisor"]["result"]["pid"], pid, "{all}");
     assert_eq!(all["supervisor"]["result"]["to"], env!("CARGO_PKG_VERSION"));
