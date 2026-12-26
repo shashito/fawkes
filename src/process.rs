@@ -274,7 +274,7 @@ fn start_time(pid: u32) -> Option<f64> {
     // SAFETY: `info` is a live local of exactly `size` bytes, which is all `proc_pidinfo` writes.
     let written =
         unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
-    (written == size).then(|| info.pbi_start_tvsec as f64 + info.pbi_start_tvusec as f64 / 1e6)
+    (written == size).then_some(info.pbi_start_tvsec as f64 + info.pbi_start_tvusec as f64 / 1e6)
 }
 
 /// The fields of `/proc/<pid>/stat` from field 3, the state, on, while the process runs; None when there is no such
