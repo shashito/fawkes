@@ -1235,6 +1235,54 @@ fn a_test_home_that_cannot_be_cleared_fails_the_test_before_anything_runs() {
     assert!(!test_home.exists());
 }
 
+/// The sample's hooks take a storage they cannot read for an error, never for an absent one, which the restore of a
+/// later rollback would delete: the test and the switch fail, the log names the path, and the storage stays.
+#[test]
+fn a_storage_the_hooks_cannot_read_fails_the_test_and_the_switch() {
+    if rustix::process::geteuid().is_root() {
+        eprintln!("skipped: root reads a file whatever its mode");
+        return;
+    }
+    let mut h = Harness::new("");
+    h.commit("v1", "confirm");
+    h.commit("v2", "confirm");
+    h.start_daemon();
+    make_permanent(&h, "v1", "g1");
+    h.ok(&["stage", "v2"]);
+    h.ok(&["test", "g2"]);
+    h.ok(&["stop"]);
+
+    let home = h.dir.join("home");
+    let file = home.join("app.sqlite");
+    let log = h.dir.join("s/generations/g2/logs/hooks.log");
+    for (locked, mode) in [(&home, 0o700), (&file, 0o600)] {
+        for command in ["test", "switch"] {
+            std::fs::remove_file(&log).unwrap();
+            let set_mode = |mode| {
+                std::fs::set_permissions(locked, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
+            // The mode goes back before anything is asserted, so the harness can remove its directory.
+            set_mode(0o000);
+            let output = h.cli().args([command, "g2"]).output();
+            set_mode(mode);
+            let output = output.unwrap();
+            let context = format!("{command} with {} locked", locked.display());
+            let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                (output.status.code(), error["code"].as_str()),
+                (Some(1), Some("storage_failed")),
+                "{context}: {error}"
+            );
+            let log = std::fs::read_to_string(&log).unwrap();
+            // The error itself: the header of the hook's output names the home too.
+            let denied = format!("permission denied, access '{}", locked.display());
+            assert!(log.contains(&denied), "{context}: {log}");
+            assert_eq!(h.versions(), ["v1"], "{context}");
+        }
+    }
+    assert_eq!(h.status()["permanent"], "g1");
+}
+
 /// The storage hooks run from the permanent generation's worktree (the repository before the first confirm), never
 /// from the generation being switched to or rolled back.
 #[test]

@@ -22,6 +22,18 @@ if (process.env.HOOKS_FAIL_WHILE && fs.existsSync(process.env.HOOKS_FAIL_WHILE))
   process.exit(1);
 }
 
+// Only a file that does not exist is absent. Any other error is thrown and fails the hook: a restore deletes what the
+// snapshot recorded as absent, so an unreadable database must never be taken for a missing one.
+const exists = (file) => {
+  try {
+    fs.accessSync(file, fs.constants.R_OK);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+};
+
 const copy = (source, target) => {
   const temp = `${target}.tmp`;
   fs.rmSync(temp, { force: true });
@@ -37,7 +49,8 @@ const copy = (source, target) => {
 
 switch (command) {
   case 'snapshot': {
-    const present = fs.existsSync(path.join(from, FILE));
+    if (!exists(from)) throw new Error(`the home ${from} does not exist`);
+    const present = exists(path.join(from, FILE));
     if (present) copy(path.join(from, FILE), path.join(to, FILE));
     // Written last: a restore trusts the snapshot only through it.
     fs.writeFileSync(path.join(to, 'index.json'), JSON.stringify({ present }));
@@ -56,7 +69,7 @@ switch (command) {
     break;
   }
   case 'copy':
-    if (fs.existsSync(path.join(from, FILE))) copy(path.join(from, FILE), path.join(to, FILE));
+    if (exists(path.join(from, FILE))) copy(path.join(from, FILE), path.join(to, FILE));
     break;
   default:
     console.error('Usage: node hooks.js snapshot <home> <snapshot> | restore <snapshot> <home> | copy <home> <test-home>');
