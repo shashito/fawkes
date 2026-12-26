@@ -22,14 +22,15 @@ if (process.env.HOOKS_FAIL_WHILE && fs.existsSync(process.env.HOOKS_FAIL_WHILE))
   process.exit(1);
 }
 
-// Only a file that does not exist is absent. Any other error is thrown and fails the hook: a restore deletes what the
-// snapshot recorded as absent, so an unreadable database must never be taken for a missing one.
+// Only a file that does not exist is absent. Any other error is thrown and fails the hook, as is a link whose target is
+// gone (on an unmounted volume, say): a restore deletes what the snapshot recorded as absent, so a database that cannot
+// be read must never be taken for a missing one.
 const exists = (file) => {
   try {
     fs.accessSync(file, fs.constants.R_OK);
     return true;
   } catch (error) {
-    if (error.code === 'ENOENT') return false;
+    if (error.code === 'ENOENT' && !fs.lstatSync(file, { throwIfNoEntry: false })) return false;
     throw error;
   }
 };

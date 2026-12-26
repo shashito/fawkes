@@ -1275,12 +1275,48 @@ fn a_storage_the_hooks_cannot_read_fails_the_test_and_the_switch() {
             );
             let log = std::fs::read_to_string(&log).unwrap();
             // The error itself: the header of the hook's output names the home too.
-            let denied = format!("permission denied, access '{}", locked.display());
-            assert!(log.contains(&denied), "{context}: {log}");
+            let named = log.lines().any(|line| {
+                line.contains("permission denied") && line.contains(locked.to_str().unwrap())
+            });
+            assert!(named, "{context}: {log}");
             assert_eq!(h.versions(), ["v1"], "{context}");
         }
     }
     assert_eq!(h.status()["permanent"], "g1");
+}
+
+/// A database that is a link whose target is gone (on an unmounted volume, say) is not absent either: the target may
+/// come back, and the restore of a later rollback would have deleted the link.
+#[test]
+fn a_storage_link_whose_target_is_gone_fails_the_test_and_the_switch() {
+    let mut h = Harness::new("");
+    h.commit("v1", "confirm");
+    h.commit("v2", "confirm");
+    h.start_daemon();
+    make_permanent(&h, "v1", "g1");
+    h.ok(&["stage", "v2"]);
+    h.ok(&["test", "g2"]);
+    h.ok(&["stop"]);
+
+    let file = h.dir.join("home/app.sqlite");
+    let volume = h.dir.join("volume.sqlite");
+    let unmounted = h.dir.join("unmounted.sqlite");
+    std::fs::rename(&file, &unmounted).unwrap();
+    std::os::unix::fs::symlink(&volume, &file).unwrap();
+    let log = h.dir.join("s/generations/g2/logs/hooks.log");
+    for (command, hook) in [("test", "test_copy"), ("switch", "snapshot")] {
+        std::fs::remove_file(&log).unwrap();
+        refused(
+            &h,
+            &[command, "g2"],
+            "storage_failed",
+            &format!("the {hook} hook failed"),
+        );
+        let log = std::fs::read_to_string(&log).unwrap();
+        assert!(log.contains(file.to_str().unwrap()), "{command}: {log}");
+    }
+    std::fs::rename(&unmounted, &volume).unwrap();
+    assert_eq!(h.versions(), ["v1"]);
 }
 
 /// The storage hooks run from the permanent generation's worktree (the repository before the first confirm), never
