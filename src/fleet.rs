@@ -8,6 +8,8 @@
 //! for a daemon (its socket answering, its exit). A daemon's spawn and the exec of `reexec` happen while it is held, so
 //! no daemon inherits the descriptors that `reexec` keeps open across its exec; the one other spawn, the installed
 //! binary's version check, comes before those are made inheritable, and one `reexec` at a time (`reexecing`).
+//! A connection's thread is started while it is held too: Linux refuses a process in an exec a new thread, and
+//! `thread::spawn` panics on that, which would end the supervisor.
 //! `wake` is taken last, with nothing taken while it is held. Lines for stderr go through `Echo`'s thread, so whoever
 //! holds `apps` never blocks on a terminal.
 //!
@@ -819,6 +821,9 @@ impl Fleet {
             let failed = match self.listener.accept() {
                 Ok((stream, _)) => {
                     let fleet = self.clone();
+                    // Held for the spawn, as `reexec` holds it across the exec, during which Linux refuses a new
+                    // thread. An exec that wins the lock closes `stream`, and a client confirming it asks again.
+                    let _apps = lock(&self.apps);
                     thread::spawn(move || fleet.handle(stream));
                     None
                 }

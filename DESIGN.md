@@ -938,7 +938,8 @@ its lock, the exec) counts as a failure.
   which stay its children. Refused with `busy` while a `start`, `down` or another `reexec` is at work, and `start` and
   `down` are refused with `busy` while a `reexec` is. A `status` asked meanwhile waits, and is answered by the
   program after the exec (its connection is cut by the exec, and the client asks again) or by this one when the
-  `reexec` gives up.
+  `reexec` gives up. The supervisor starts no thread during the exec, which Linux would refuse: a connection it has
+  accepted by then waits, and the exec closes it.
 
 On `SIGTERM` or `SIGINT` it sends `SIGTERM` to every daemon of its own and waits for them, for at most the longest of
 their shutdowns plus 5 s, then exits 0. Those exits mark nothing, so the next supervisor starts the same apps. Attached
